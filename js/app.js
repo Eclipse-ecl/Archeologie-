@@ -14,6 +14,7 @@ const ROUTES = [
   { re: /^\/qg$/, page: 'dashboard', title: 'Quartier général', nav: 'qg' },
   { re: /^\/expeditions$/, page: 'expeditions', title: 'Expéditions', nav: 'expeditions' },
   { re: new RegExp(`^/expedition/${UUID}$`), page: 'expedition', title: 'Expédition', nav: 'expeditions', parent: ['Expéditions', '#/expeditions'] },
+  { re: /^\/planning$/, page: 'planning', title: 'Planning', nav: 'planning' },
   { re: /^\/casier$/, page: 'locker', title: 'Mon casier', nav: 'casier' },
   { re: new RegExp(`^/casier/${UUID}$`), page: 'locker', title: 'Casier', nav: 'membres', parent: ['Membres', '#/membres'] },
   { re: /^\/membres$/, page: 'members', title: 'Membres', nav: 'membres' },
@@ -184,6 +185,7 @@ function mountShell() {
       <nav class="nav">
         ${navLink('#/qg', 'qg', 'camp', 'Quartier général')}
         ${navLink('#/expeditions', 'expeditions', 'compass', 'Expéditions', raw('<span class="count" data-badge="toClose" hidden></span>'))}
+        ${navLink('#/planning', 'planning', 'calendar', 'Planning')}
         ${navLink('#/casier', 'casier', 'locker', 'Mon casier')}
         ${navLink('#/membres', 'membres', 'users', 'Membres')}
       </nav>
@@ -331,7 +333,7 @@ const NOTIF_ICON = {
   expedition: 'compass', depart: 'play', cloture: 'archive', annulation: 'ban', participant: 'user-plus',
   commandement: 'flag', avis: 'sparkle', salaire: 'wallet', annonce: 'megaphone', chronique: 'book',
   inscription: 'user-plus', candidature: 'user-plus', bienvenue: 'unlock', branche: 'gem', role: 'shield', logistique: 'inbox',
-  demande: 'inbox', membre: 'user', stock: 'crate', info: 'bell',
+  demande: 'inbox', membre: 'user', stock: 'crate', planning: 'calendar', info: 'bell',
 };
 let floating = null;
 
@@ -426,7 +428,7 @@ function openMeMenu(btn) {
 
 // ───────────────────────── Temps réel ─────────────────────────
 const LIVE_TABLES = ['expeditions', 'expedition_participants', 'expedition_loot', 'riddles', 'resources', 'treasury',
-  'notifications', 'posts', 'profiles', 'supply_requests'];
+  'notifications', 'posts', 'profiles', 'supply_requests', 'planning'];
 
 function isTyping() {
   const a = document.activeElement;

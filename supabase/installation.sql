@@ -95,6 +95,8 @@ create table if not exists public.settings (
   updated_at        timestamptz not null default now()
 );
 insert into public.settings (id) values (1) on conflict (id) do nothing;
+-- Planning : les membres peuvent-ils y ajouter des rendez-vous ? Sinon, seuls la Gérance et les chefs.
+alter table public.settings add column if not exists planning_open boolean not null default false;
 
 -- Ressources du stock
 create table if not exists public.resources (
@@ -401,6 +403,32 @@ create table if not exists public.heartbeat (
   source    text   not null default ''
 );
 insert into public.heartbeat (id) values (1) on conflict (id) do nothing;
+
+-- Planning de la section. Les heures sont celles du fuseau de la section.
+-- Un rendez-vous répété revient chaque semaine le même jour, jusqu'à repeat_until s'il y en a une ;
+-- skipped garde les dates annulées une par une.
+create table if not exists public.planning (
+  id           uuid primary key default gen_random_uuid(),
+  title        text not null check (char_length(title) between 2 and 80),
+  kind         text not null default 'autre'
+               check (kind in ('reunion','fouille','expedition','entrainement','ecriture','evenement','autre')),
+  branch       text references public.branches(id) on delete set null,
+  branch_only  boolean not null default false,
+  day          date not null,
+  start_time   time,
+  end_time     time,
+  place        text not null default '' check (char_length(place) <= 80),
+  details      text not null default '' check (char_length(details) <= 1000),
+  host         uuid references public.profiles(id) on delete set null,
+  weekly       boolean not null default false,
+  repeat_until date,
+  skipped      date[] not null default '{}',
+  created_by   uuid default auth.uid() references public.profiles(id) on delete set null,
+  created_at   timestamptz not null default now(),
+  updated_at   timestamptz not null default now(),
+  check (repeat_until is null or repeat_until >= day)
+);
+create index if not exists planning_day_idx on public.planning(day);
 
 -- Ancien vocabulaire : les notifications et le journal déjà enregistrés passent de « candidature » à « inscription ».
 update public.notifications
@@ -854,6 +882,72 @@ end $$;
 
 create or replace trigger supply_requests_after after insert on public.supply_requests
   for each row execute function public._supply_after();
+
+-- ═════════════════════════════ PLANNING ═════════════════════════════════════
+
+-- « lundi 14 décembre », « mardi 1er avril »
+create or replace function public._fr_day(p date) returns text
+language sql immutable set search_path = public as $$
+  select (array['lundi','mardi','mercredi','jeudi','vendredi','samedi','dimanche'])[extract(isodow from p)::int]
+      || ' ' || extract(day from p)::int || case when extract(day from p) = 1 then 'er' else '' end
+      || ' ' || (array['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre',
+                       'novembre','décembre'])[extract(month from p)::int];
+$$;
+
+-- « le lundi 14 décembre à 21:00 », « chaque lundi à 21:00, dès le 14 décembre »
+create or replace function public._plan_when(p_day date, p_start time, p_weekly boolean) returns text
+language sql immutable set search_path = public as $$
+  select case when p_weekly
+              then 'chaque ' || split_part(public._fr_day(p_day), ' ', 1) || coalesce(' à ' || to_char(p_start, 'HH24:MI'), '')
+                   || ', dès le ' || substr(public._fr_day(p_day), strpos(public._fr_day(p_day), ' ') + 1)
+              else 'le ' || public._fr_day(p_day) || coalesce(' à ' || to_char(p_start, 'HH24:MI'), '') end;
+$$;
+
+-- Ajouter au planning pour une branche (null : toute la section) : la Gérance, un chef pour sa branche
+-- principale ou toute la section, et les membres pour leurs branches si la Gérance l'a ouvert.
+create or replace function public._can_plan(p_branch text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce(public.is_gerance() or exists (
+    select 1 from public.profiles me join public.settings s on s.id = 1
+    where me.id = auth.uid() and me.status = 'actif'
+      and ((me.role = 'chef' and (p_branch is null or p_branch = me.branch))
+           or (s.planning_open and (p_branch is null or p_branch = any(me.branches))))), false);
+$$;
+
+-- Modifier un rendez-vous : la Gérance, le chef de sa branche et la personne qui l'a créé
+create or replace function public._can_edit_plan(p public.planning) returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce(public.is_gerance() or exists (
+    select 1 from public.profiles me
+    where me.id = auth.uid() and me.status = 'actif'
+      and (p.created_by = me.id or (me.role = 'chef' and p.branch is not null and p.branch = me.branch))), false);
+$$;
+
+-- Les rendez-vous entre deux dates : une entrée par jour où ils ont lieu, rangées par date puis par heure
+create or replace function public._planning_items(p_from date, p_to date) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_agg(x.item order by x.d, x.start_time nulls first, x.title), '[]'::jsonb)
+  from (
+    select d::date as d, p.start_time, p.title, jsonb_build_object(
+      'id', p.id, 'date', d::date, 'title', p.title, 'kind', p.kind, 'branch', p.branch,
+      'branch_only', p.branch_only,
+      'start_time', to_char(p.start_time, 'HH24:MI'), 'end_time', to_char(p.end_time, 'HH24:MI'),
+      'place', p.place, 'details', p.details, 'host', public._mini(p.host),
+      'weekly', p.weekly, 'day', p.day, 'repeat_until', p.repeat_until,
+      'cancelled', d::date = any(p.skipped),
+      'can_edit', public._can_edit_plan(p),
+      'created_by', public._mini(p.created_by), 'updated_at', p.updated_at) as item
+    from public.planning p
+    cross join lateral generate_series(
+      greatest(p.day, p_from)::timestamp,
+      least(case when p.weekly then coalesce(p.repeat_until, p_to) else p.day end, p_to)::timestamp,
+      interval '1 day') as d
+    where p.day <= p_to
+      and (p.weekly or p.day >= p_from)
+      and (not p.weekly or extract(isodow from d) = extract(isodow from p.day))
+      and (not p.branch_only or p.branch is null or public.in_branch(p.branch))
+  ) x;
+$$;
 
 -- ═════════════════════════════ ACTIONS : MEMBRES ══════════════════════════
 
@@ -1890,6 +1984,7 @@ begin
     treasury_reserve = coalesce((p->>'treasury_reserve')::bigint, treasury_reserve),
     daily_tier       = coalesce(nullif(p->>'daily_tier', ''), daily_tier),
     stock_alert      = coalesce((p->>'stock_alert')::int, stock_alert),
+    planning_open    = coalesce((p->>'planning_open')::boolean, planning_open),
     updated_at       = now()
   where id = 1;
   perform public._log('parametres', 'a modifié les paramètres de la section', '#/gerance/parametres', 'gerance');
@@ -1919,6 +2014,140 @@ language sql security definer set search_path = public as $$
    where id = 1
   returning jsonb_build_object('ok', true, 'last_ping', last_ping, 'pings', pings);
 $$;
+
+
+-- ═════════════════════════════ PLANNING ═════════════════════════════════════
+
+create or replace function public.save_planning(
+  p_id uuid, p_title text, p_kind text, p_branch text, p_day date,
+  p_start time default null, p_end time default null, p_place text default '', p_details text default '',
+  p_host uuid default null, p_weekly boolean default false, p_repeat_until date default null,
+  p_branch_only boolean default false, p_notify boolean default false)
+returns uuid language plpgsql security definer set search_path = public as $$
+declare
+  me      public.profiles := public._me();
+  old_p   public.planning;
+  v_id    uuid;
+  v_title text := btrim(coalesce(p_title, ''));
+  v_place text := left(btrim(coalesce(p_place, '')), 80);
+  v_week  boolean := coalesce(p_weekly, false);
+  v_until date := case when coalesce(p_weekly, false) then p_repeat_until end;
+  v_only  boolean := coalesce(p_branch_only, false) and p_branch is not null;
+  v_when  text;
+begin
+  if char_length(v_title) < 2 or char_length(v_title) > 80 then
+    raise exception 'Le titre doit faire entre 2 et 80 caractères.';
+  end if;
+  if p_day is null then raise exception 'Choisis une date.'; end if;
+  if coalesce(p_kind, '') not in ('reunion','fouille','expedition','entrainement','ecriture','evenement','autre') then
+    raise exception 'Type de rendez-vous inconnu.';
+  end if;
+  if p_branch is not null and not exists (select 1 from public.branches where id = p_branch) then
+    raise exception 'Branche inconnue.';
+  end if;
+  if p_end is not null and p_start is null then raise exception 'Indique aussi l''heure de début.'; end if;
+  if v_until is not null and v_until < p_day then
+    raise exception 'La fin de la répétition tombe avant la première date.';
+  end if;
+  if p_host is not null and not exists (select 1 from public.profiles where id = p_host and status = 'actif') then
+    raise exception 'Responsable introuvable.';
+  end if;
+  if p_id is not null then
+    select * into old_p from public.planning where id = p_id for update;
+    if old_p.id is null then raise exception 'Rendez-vous introuvable.'; end if;
+    if not public._can_edit_plan(old_p) then raise exception 'Tu ne peux pas modifier ce rendez-vous.'; end if;
+  end if;
+  -- Ajouter, ou changer un rendez-vous de branche, demande le droit d'ajouter pour la nouvelle branche.
+  -- Sans changer de branche, la personne qui l'a ajouté peut toujours le modifier.
+  if (p_id is null or p_branch is distinct from old_p.branch) and not public._can_plan(p_branch) then
+    raise exception '%', case when p_branch is null then 'Tu ne peux pas ajouter de rendez-vous au planning.'
+      else 'Tu ne peux pas ajouter de rendez-vous pour la branche '
+           || (select name from public.branches where id = p_branch) || '.' end;
+  end if;
+
+  if p_id is null then
+    insert into public.planning (title, kind, branch, branch_only, day, start_time, end_time, place, details, host,
+                                 weekly, repeat_until, created_by)
+    values (v_title, p_kind, p_branch, v_only, p_day, p_start, p_end, v_place, left(coalesce(p_details, ''), 1000),
+            p_host, v_week, v_until, me.id)
+    returning id into v_id;
+  else
+    update public.planning set
+      title = v_title, kind = p_kind, branch = p_branch, branch_only = v_only,
+      day = p_day, start_time = p_start, end_time = p_end, place = v_place,
+      details = left(coalesce(p_details, ''), 1000), host = p_host, weekly = v_week, repeat_until = v_until,
+      -- les dates annulées qui ne tombent plus sur le rendez-vous sont oubliées
+      skipped = array(select x from unnest(skipped) as x
+                      where case when v_week then x >= p_day and extract(isodow from x) = extract(isodow from p_day)
+                                                  and (v_until is null or x <= v_until)
+                                 else x = p_day end order by x),
+      updated_at = now()
+    where id = p_id returning id into v_id;
+  end if;
+
+  v_when := public._plan_when(p_day, p_start, v_week);
+  if coalesce(p_notify, false) then
+    perform public._notify_many(public._active_ids(p_branch, me.id), 'planning',
+      case when p_id is null then 'Au planning : ' else 'Planning modifié : ' end || v_title,
+      upper(left(v_when, 1)) || substr(v_when, 2) || case when v_place <> '' then ' · ' || v_place else '' end,
+      '#/planning?d=' || p_day);
+  end if;
+  perform public._log(case when p_id is null then 'planning.ajout' else 'planning.modif' end,
+    format(case when p_id is null then 'a ajouté « %s » au planning, %s' else 'a modifié « %s » au planning, %s' end,
+           v_title, v_when),
+    '#/planning?d=' || p_day, 'section', case when v_only then p_branch end);
+  return v_id;
+end $$;
+
+create or replace function public.delete_planning(p_id uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare
+  me public.profiles := public._me();
+  p  public.planning;
+begin
+  select * into p from public.planning where id = p_id for update;
+  if p.id is null then raise exception 'Rendez-vous introuvable.'; end if;
+  if not public._can_edit_plan(p) then raise exception 'Tu ne peux pas supprimer ce rendez-vous.'; end if;
+  delete from public.planning where id = p_id;
+  perform public._log('planning.suppression', format('a retiré « %s » du planning', p.title),
+                      '#/planning?d=' || p.day, 'section', case when p.branch_only then p.branch end);
+end $$;
+
+-- Annuler un jour précis (ou le rétablir). Les membres concernés sont prévenus si on le demande.
+create or replace function public.toggle_planning_date(p_id uuid, p_date date, p_notify boolean default false)
+returns boolean language plpgsql security definer set search_path = public as $$
+declare
+  me    public.profiles := public._me();
+  p     public.planning;
+  v_off boolean;
+  v_day text;
+begin
+  select * into p from public.planning where id = p_id for update;
+  if p.id is null then raise exception 'Rendez-vous introuvable.'; end if;
+  if not public._can_edit_plan(p) then raise exception 'Tu ne peux pas modifier ce rendez-vous.'; end if;
+  if p_date is null
+     or (not p.weekly and p_date <> p.day)
+     or (p.weekly and (p_date < p.day or (p.repeat_until is not null and p_date > p.repeat_until)
+                       or extract(isodow from p_date) <> extract(isodow from p.day))) then
+    raise exception 'Ce rendez-vous n''a pas lieu ce jour-là.';
+  end if;
+  v_off := not (p_date = any(p.skipped));
+  update public.planning
+     set skipped = case when v_off then array_append(skipped, p_date) else array_remove(skipped, p_date) end,
+         updated_at = now()
+   where id = p_id;
+  v_day := public._fr_day(p_date);
+  if coalesce(p_notify, false) then
+    perform public._notify_many(public._active_ids(p.branch, me.id), 'planning',
+      case when v_off then 'Annulé : ' else 'De nouveau prévu : ' end || p.title,
+      upper(left(v_day, 1)) || substr(v_day, 2) || coalesce(' à ' || to_char(p.start_time, 'HH24:MI'), ''),
+      '#/planning?d=' || p_date);
+  end if;
+  perform public._log(case when v_off then 'planning.annule' else 'planning.retabli' end,
+    format(case when v_off then 'a annulé « %s » du %s' else 'a remis « %s » du %s au planning' end, p.title, v_day),
+    '#/planning?d=' || p_date, 'section', case when p.branch_only then p.branch end);
+  return v_off;
+end $$;
 
 -- ═════════════════════════════ LECTURES (pages du site) ═══════════════════
 
@@ -1980,6 +2209,10 @@ begin
   select * into s from public.settings where id = 1;
   return jsonb_build_object(
     'today', v_day,
+    -- les six prochains rendez-vous du planning, sur sept jours
+    'planning', coalesce((select jsonb_agg(q.e order by q.i) from (
+                  select t.e, t.i from jsonb_array_elements(public._planning_items(v_day, v_day + 6)) with ordinality as t(e, i)
+                  where not (t.e->>'cancelled')::boolean order by t.i limit 6) q), '[]'::jsonb),
     'daily', (select public._expedition_card(e, me.id) from public.expeditions e
               where e.kind = 'quotidienne' and e.day = v_day and e.status <> 'annulee' limit 1),
     'draw_pool', (select count(*) from public.locations where in_draw),
@@ -2801,6 +3034,46 @@ begin
   );
 end $$;
 
+
+-- ═════════════════════════════ PLANNING ═════════════════════════════════════
+
+-- Expéditions prévues entre deux dates (date prévue, ou jour de l'expédition quotidienne)
+create or replace function public._planning_expeditions(p_from date, p_to date) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_agg(public._expedition_card(e, auth.uid()) || jsonb_build_object(
+           'date', coalesce((e.scheduled_at at time zone s.timezone)::date, e.day),
+           'time', to_char(e.scheduled_at at time zone s.timezone, 'HH24:MI'))
+         order by coalesce((e.scheduled_at at time zone s.timezone)::date, e.day), e.scheduled_at nulls first), '[]'::jsonb)
+  from public.expeditions e
+  join public.settings s on s.id = 1
+  where e.status <> 'annulee'
+    and coalesce((e.scheduled_at at time zone s.timezone)::date, case when e.kind = 'quotidienne' then e.day end)
+        between p_from and p_to;
+$$;
+
+create or replace function public.get_planning(p_from date, p_to date) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare
+  me   public.profiles := public._me();
+  v_to date;
+begin
+  if p_from is null or p_to is null or p_to < p_from then raise exception 'Période invalide.'; end if;
+  v_to := least(p_to, p_from + 62);
+  return jsonb_build_object(
+    'today', public._today(),
+    'from', p_from,
+    'to', v_to,
+    'can_add', public._can_plan(null),
+    'branches_allowed', coalesce((select jsonb_agg(b.id order by b.sort_order) from public.branches b
+                                  where public._can_plan(b.id)), '[]'::jsonb),
+    'open', (select planning_open from public.settings where id = 1),
+    'events', public._planning_items(p_from, v_to),
+    'expeditions', public._planning_expeditions(p_from, v_to),
+    'members', coalesce((select jsonb_agg(public._mini(p.id) order by p.display_name)
+                         from public.profiles p where p.status = 'actif'), '[]'::jsonb)
+  );
+end $$;
+
 -- ═════════════════════════════ SÉCURITÉ (RLS) ═════════════════════════════
 -- Toutes les écritures sensibles passent par les fonctions ci-dessus.
 -- Les tables ne sont lisibles que par les membres actifs (sauf exceptions).
@@ -2812,7 +3085,8 @@ declare
   tables text[] := array['branches','profiles','settings','resources','locations','expeditions','payrolls',
                          'expedition_participants','participation_reviews','expedition_loot','riddles','sales',
                          'sale_items','stock_movements','treasury','payroll_lines','chronicles','scout_reports',
-                         'posts','supply_requests','notifications','activity_log','heartbeat','price_history'];
+                         'posts','supply_requests','notifications','activity_log','heartbeat','price_history',
+                         'planning'];
 begin
   foreach t in array tables loop
     execute format('alter table public.%I enable row level security', t);
@@ -2899,6 +3173,11 @@ create policy "suppression" on public.posts for delete to authenticated
   using ((author = auth.uid() and public.is_active()) or (branch is null and public.is_gerance())
          or (branch is not null and public.is_chef_of(branch)));
 
+-- Planning : lu par les membres actifs ; un rendez-vous réservé à une branche reste entre ses membres.
+-- Les ajouts et modifications passent par save_planning, delete_planning et toggle_planning_date.
+create policy "lecture" on public.planning for select to authenticated
+  using (public.is_active() and (not branch_only or branch is null or public.in_branch(branch)));
+
 -- Demandes logistiques
 create policy "lecture" on public.supply_requests for select to authenticated using (public.is_active());
 create policy "ajout" on public.supply_requests for insert to authenticated with check (public.is_active());
@@ -2957,7 +3236,7 @@ do $$
 declare t text;
 begin
   foreach t in array array['expeditions','expedition_participants','expedition_loot','riddles','resources',
-                           'treasury','notifications','posts','profiles','supply_requests'] loop
+                           'treasury','notifications','posts','profiles','supply_requests','planning'] loop
     if not exists (select 1 from pg_publication_tables
                    where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t) then
       execute format('alter publication supabase_realtime add table public.%I', t);
@@ -2970,4 +3249,3 @@ end $$;
 notify pgrst, 'reload schema';
 
 -- Installation terminée.
---   N'oublie pas : Authentication → Sign In / Providers → Email → décoche « Confirm email ».

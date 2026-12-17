@@ -68,6 +68,17 @@ Une page de branche n'est ouverte qu'aux membres de la branche et à la Gérance
 
 Chaque jour, le premier qui clique sur « Tirer le lieu du jour » (au Quartier général) lance le tirage. Le lieu sort au hasard de l'Atlas, en évitant ceux des trois derniers jours, et toute la section est prévenue. Les énigmes du coffre se rangent dans le Codex, avec une réponse cachée qu'on dévoile d'un clic.
 
+### Planning
+
+La page Planning montre les rendez-vous de la section, semaine par semaine ou sur un mois : réunions, fouilles, entraînements, séances d'écriture, événements. Les expéditions programmées et l'expédition du jour s'y ajoutent toutes seules. Le Quartier général affiche les rendez-vous des sept prochains jours.
+
+- La Gérance ajoute des rendez-vous pour toute la section ou pour n'importe quelle branche.
+- Un chef de branche en ajoute pour toute la section ou pour sa branche principale, et modifie ceux de sa branche.
+- Les membres en ajoutent pour toute la section ou leurs branches si la Gérance coche « Tous les membres peuvent ajouter au planning » (Gérance → Paramètres).
+- Chacun peut modifier, annuler ou supprimer ce qu'il a ajouté.
+
+Un rendez-vous peut revenir chaque semaine, avec ou sans date de fin. « Annuler ce jour » retire une seule date sans toucher aux autres semaines, et « Rétablir ce jour » la remet. Un rendez-vous de branche peut être réservé aux membres de cette branche : les autres ne le voient pas. À l'ajout, la case « Prévenir les membres concernés » envoie une notification qui mène au bon jour du planning.
+
 ### Entrepôt et ventes
 
 Ressources de départ : chakra métal, minerai de fer, titane, pépite d'or, charbon, résine et bois. Les prix de départ sont des exemples.
@@ -98,7 +109,7 @@ Dans Gérance → Paie, le site propose le montant de chaque membre (on peut le 
 
 ### Autres pages
 
-Quartier général, Atlas des lieux, Codex des énigmes, Archives (les chroniques écrites par Vestiges), Statistiques, Trésorerie, Membres, Mon profil. La Gérance a aussi un journal de toutes les actions.
+Quartier général, Planning, Atlas des lieux, Codex des énigmes, Archives (les chroniques écrites par Vestiges), Statistiques, Trésorerie, Membres, Mon profil. La Gérance a aussi un journal de toutes les actions.
 
 ## Mises à jour
 

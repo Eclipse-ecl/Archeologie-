@@ -8,6 +8,7 @@ import {
   pageHead, expCard, expHandlers, stat, emptyState, who, avatar, avatars, tierBadge, statusBadge, dangerMeter,
   openLaunchModal,
 } from '../ui.js';
+import { KINDS, shortDay, dayNum, timeRange, relDay, colorOf } from './planning.js';
 
 function greeting() {
   const h = Number(new Date().toLocaleString('fr-FR', { hour: 'numeric', hour12: false, timeZone: state.settings?.timezone || 'Europe/Paris' }));
@@ -87,6 +88,26 @@ function announcements(d) {
   </section>`;
 }
 
+// Les prochains rendez-vous du planning, sur sept jours
+function planningCard(d) {
+  const list = d.planning || [];
+  return html`<section class="card">
+    <div class="card-h"><h2>${icon('calendar')}Au planning</h2><a class="link" href="#/planning">Tout le planning ${icon('chev-r', 'ico-sm')}</a></div>
+    <div class="card-b">
+      ${list.length ? html`<div class="agenda">${join(list, (e) => {
+        const k = KINDS[e.kind] || KINDS.autre;
+        const sub = [relDay(e.date, d.today), timeRange(e), e.place].filter(Boolean).join(' · ') || k.label;
+        return html`<a href="#/planning?d=${e.date}" style="--c:${colorOf(e.branch)}">
+          <span class="dd${e.date === d.today ? ' today' : ''}"><small>${shortDay(e.date)}</small><b>${dayNum(e.date)}</b></span>
+          <span class="tt"><b>${icon(k.icon, 'ico-sm')}<span>${e.title}</span></b><span>${sub}</span></span>
+        </a>`;
+      })}</div>`
+        : emptyState({ icon: 'calendar', text: 'Rien de prévu dans les sept prochains jours.', small: true,
+          action: html`<a class="btn btn-outline btn-sm" href="#/planning">Ouvrir le planning</a>` })}
+    </div>
+  </section>`;
+}
+
 function chronicleCard(c) {
   if (!c) return '';
   return html`<section class="card">
@@ -135,6 +156,7 @@ export async function render(ctx) {
         ${chronicleCard(d.chronicle)}
       </div>
       <div class="stack-lg">
+        ${planningCard(d)}
         <section class="card">
           <div class="card-h"><h2>${icon('crate')}Entrepôt</h2><a class="link" href="#/entrepot">Détails ${icon('chev-r', 'ico-sm')}</a></div>
           <div class="card-b"><div class="mini-stock">${join(d.stock, (r) => html`<a href="#/entrepot" title="${r.name} : ${num(r.quantity)} en stock, ${money(r.price)} l'unité">

@@ -543,6 +543,9 @@ function settingsTab(d) {
         <div class="field"><label for="s-tz">Fuseau horaire</label><input class="input" id="s-tz" name="timezone" list="tz-list" required value="${s.timezone}">
           <datalist id="tz-list">${join(ZONES, (z) => html`<option value="${z}"></option>`)}</datalist>
           <span class="hint">Sert au tirage de l'expédition du jour et aux dates affichées.</span></div>
+        <div class="field">
+          <label class="switch"><input type="checkbox" name="planning_open"${attr(s.planning_open, 'checked')}><span>Tous les membres peuvent ajouter au planning</span></label>
+          <span class="hint">Sinon, seuls la Gérance et les chefs de branche ajoutent des rendez-vous. Chacun peut toujours modifier ou annuler ce qu'il a ajouté.</span></div>
       </section>
       <section class="card"><div class="card-h"><h2>${icon('wallet')}Salaires</h2></div><div class="card-b form">
         <p class="small muted">Salaire d'une participation = (base du rang + heures × taux horaire) × note de l'avis, puis les bonus coffre et chef d'expédition. Un absent touche 0.</p>
@@ -950,7 +953,7 @@ export async function render(ctx) {
       await busy(btn, async () => {
         const keys = ['pay_mineure', 'pay_majeure', 'pay_legendaire', 'pay_per_hour', 'rate_1', 'rate_2', 'rate_3', 'rate_4', 'rate_5',
           'chest_bonus_pct', 'leader_bonus_pct', 'treasury_reserve', 'stock_alert'];
-        const p = { section_name: v.section_name, currency: v.currency, timezone: v.timezone, daily_tier: v.daily_tier };
+        const p = { section_name: v.section_name, currency: v.currency, timezone: v.timezone, daily_tier: v.daily_tier, planning_open: !!v.planning_open };
         for (const k of keys) {
           if (v[k] == null || Number.isNaN(v[k]) || v[k] < 0) throw new Error('Les montants et pourcentages doivent être des nombres positifs.');
           p[k] = Math.round(v[k]);
