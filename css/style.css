@@ -1535,9 +1535,9 @@ details.fold .fold-b { padding: 0 14px 14px; }
 .rate-grid .input-group { width: 100%; }
 .rate-grid .input { min-width: 0; padding-left: 8px; padding-right: 8px; }
 .icon-pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; }
-.icon-pick label { position: relative; cursor: pointer; }
+.icon-pick label { position: relative; display: grid; cursor: pointer; }
 .icon-pick input { position: absolute; opacity: 0; pointer-events: none; }
-.icon-pick span { display: grid; justify-items: center; gap: 4px; padding: 10px 6px 8px; border-radius: 12px; border: 1px solid var(--line-2); background: var(--sunken); transition: border-color .15s, background .15s; }
+.icon-pick span { display: grid; justify-items: center; align-content: start; gap: 4px; padding: 10px 6px 8px; border-radius: 12px; border: 1px solid var(--line-2); background: var(--sunken); transition: border-color .15s, background .15s; }
 .icon-pick .res-art { width: 36px; height: 36px; }
 .icon-pick small { font-size: 11.5px; color: var(--ink-3); text-align: center; }
 .icon-pick input:checked + span { border-color: var(--gold); background: var(--gold-soft); box-shadow: 0 0 0 1px var(--gold) inset; }

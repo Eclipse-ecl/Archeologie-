@@ -121,6 +121,14 @@ insert into public.resources (name, icon, rarity, price, sort_order) values
   ('Bois',           'bois',    'commun',      15, 7)
 on conflict (name) do nothing;
 
+-- Lingots, ajoutés après coup : une base déjà installée les reçoit aussi, à la suite des autres ressources.
+insert into public.resources (name, icon, rarity, price, sort_order)
+select v.name, v.icon, v.rarity, v.price, (select coalesce(max(sort_order), 0) from public.resources) + v.n
+from (values (1, 'Lingot de fer',    'lingot-fer',    'commun',   150),
+             (2, 'Lingot de titane', 'lingot-titane', 'rare',     600),
+             (3, 'Lingot d''or',     'lingot-or',     'precieux', 900)) as v(n, name, icon, rarity, price)
+where not exists (select 1 from public.resources r where lower(btrim(r.name)) = lower(v.name));
+
 -- Atlas : lieux d'expédition (utilisés pour le tirage quotidien)
 create table if not exists public.locations (
   id          uuid primary key default gen_random_uuid(),

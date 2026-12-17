@@ -126,6 +126,9 @@ export function defsSprite() {
     <linearGradient id="ra-re" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffd27a"/><stop offset=".55" stop-color="#e08a1e"/><stop offset="1" stop-color="#9a4a0b"/></linearGradient>
     <linearGradient id="ra-bo" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b07a4a"/><stop offset="1" stop-color="#6e4526"/></linearGradient>
     <linearGradient id="ra-bo2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f0d2a4"/><stop offset="1" stop-color="#c99a62"/></linearGradient>
+    <linearGradient id="ra-lfe" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9a958f"/><stop offset="1" stop-color="#4b4743"/></linearGradient>
+    <linearGradient id="ra-lti" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e3ebf3"/><stop offset="1" stop-color="#7f94a8"/></linearGradient>
+    <linearGradient id="ra-lor" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffdc7d"/><stop offset="1" stop-color="#c08a26"/></linearGradient>
     <linearGradient id="ra-ge" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a77a48"/><stop offset="1" stop-color="#6b4a2b"/></linearGradient>
     <linearGradient id="ch-wood" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8a5a33"/><stop offset="1" stop-color="#4e301b"/></linearGradient>
     <linearGradient id="ch-wood2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9c6a3e"/><stop offset="1" stop-color="#5d3920"/></linearGradient>
@@ -138,6 +141,16 @@ export function defsSprite() {
 }
 
 // ───────────────────────── Ressources ─────────────────────────
+// Lingot vu de trois quarts : face avant, dessus (avec le poinçon) et bout droit.
+const ingot = ({ front, top, side, edge, stamp, extra = '' }) => `<ellipse cx="23.5" cy="38.8" rx="20" ry="3.2" fill="#000" opacity=".3"/>
+    <path d="M4 36.5h30l-4-13H9z" fill="${front}"/>
+    <path d="M9 23.5h21l5.5-5H14.5z" fill="${top}"/>
+    <path d="M34 36.5l9-8-7.5-10-5.5 5z" fill="${side}"/>
+    <path d="M14.9 22.25h12l2.7-2.5h-12z" fill="none" stroke="${stamp}" stroke-width="1" stroke-linejoin="round"/>
+    <path d="M9.6 23.5h19.8" stroke="${edge}" stroke-width="1.2" stroke-linecap="round" opacity=".9"/>
+    <path d="M12 35.5h3.5l2.6-11H15z" fill="#fff" opacity=".14"/>
+    <path d="M4.6 36.5h28.8" stroke="#000" stroke-width="1" stroke-linecap="round" opacity=".18"/>${extra}`;
+
 const RES = {
   chakra: `<ellipse cx="24" cy="25" rx="20" ry="16" fill="url(#ra-glow)"/>
     <ellipse cx="24" cy="39" rx="15" ry="3.2" fill="#000" opacity=".3"/>
@@ -189,6 +202,11 @@ const RES = {
     <circle cx="36" cy="16.7" r="2.4" fill="none" stroke="#a8743f" stroke-width=".9"/>
     <path d="M14 26.5l14-5.5M10 37l12-4.7" stroke="#4e301b" stroke-width="1" stroke-linecap="round" opacity=".6"/>
     <path d="M22 13.5l2.5 3" stroke="#6e8a3a" stroke-width="1.6" stroke-linecap="round"/><path d="M24.5 16.5c1.5-1.4 3.4-1.4 4.4-.4-1.4 1.2-3 1.3-4.4.4z" fill="#7da046"/>`,
+  'lingot-fer': ingot({ front: 'url(#ra-lfe)', top: '#bdb7b0', side: '#3a3632', edge: '#ddd7cf', stamp: '#77716b' }),
+  'lingot-titane': ingot({ front: 'url(#ra-lti)', top: '#f5f8fb', side: '#5d7186', edge: '#ffffff', stamp: '#9fb3c6',
+    extra: '<path d="M37.2 23.2l2.6 3.4" stroke="#e9f2fb" stroke-width="1.2" stroke-linecap="round" opacity=".8"/>' }),
+  'lingot-or': ingot({ front: 'url(#ra-lor)', top: '#fff0b5', side: '#9a6a17', edge: '#fffbe6', stamp: '#d8a540',
+    extra: '<path d="M40 6.5l1.1 2.8 2.8 1.1-2.8 1.1-1.1 2.8-1.1-2.8-2.8-1.1 2.8-1.1z" fill="#fff3c4"/><circle cx="35.5" cy="12.5" r="1" fill="#fff3c4" opacity=".8"/>' }),
   generic: `<ellipse cx="24" cy="40" rx="15" ry="3" fill="#000" opacity=".3"/>
     <rect x="9" y="13" width="30" height="25" rx="2.5" fill="url(#ra-ge)"/>
     <path d="M9 21.5h30M9 29.5h30" stroke="#4a321d" stroke-width="1.2"/>
@@ -197,6 +215,7 @@ const RES = {
 };
 export const RESOURCE_ICONS = [
   ['chakra', 'Chakra métal'], ['fer', 'Minerai'], ['titane', 'Titane'], ['or', 'Or'],
+  ['lingot-fer', 'Lingot de fer'], ['lingot-titane', 'Lingot de titane'], ['lingot-or', "Lingot d'or"],
   ['charbon', 'Charbon'], ['resine', 'Résine'], ['bois', 'Bois'], ['generic', 'Caisse'],
 ];
 export function resArt(key, cls = 'res-art') {
