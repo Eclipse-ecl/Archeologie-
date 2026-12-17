@@ -1,4 +1,4 @@
-// Connexion et candidature (création de compte).
+// Connexion et inscription (création de compte).
 import { sb, html, join, attr, bind, usernameToEmail, normalizeLogin, friendly, state, q } from '../core.js';
 import { icon } from '../icons.js';
 import { safeColor } from '../ui.js';
@@ -63,7 +63,7 @@ export async function renderAuth(container, { onLoggedIn }) {
   </form>`;
 
   const signupForm = () => html`<form class="form" data-form="signup" novalidate>
-    <div><h2>Rejoindre la section</h2><p class="sub">Ta candidature sera validée par la Gérance, qui t'attribuera ta branche.</p></div>
+    <div><h2>Rejoindre la section</h2><p class="sub">Ton inscription sera validée par la Gérance, qui t'attribuera ta branche.</p></div>
     <div class="form-error" role="alert"></div>
     <div class="form-row">
       <div class="field"><label for="s-user">Identifiant</label>
@@ -85,9 +85,7 @@ export async function renderAuth(container, { onLoggedIn }) {
         <i class="gem" style="--c:${safeColor(b.color)}"></i>
         <span class="c-title">${b.name}</span><span class="c-sub">${b.tagline || ''}</span></label>`)}</div>
     </div>
-    <div class="field"><label for="s-mot">Motivation (facultatif)</label>
-      <textarea class="textarea" id="s-mot" name="motivation" maxlength="1500" placeholder="Qui est ton personnage, pourquoi la section…"></textarea></div>
-    <button class="btn btn-gold btn-lg btn-block" type="submit" data-submit>${icon('feather')}Envoyer ma candidature</button>
+    <button class="btn btn-gold btn-lg btn-block" type="submit" data-submit>${icon('user-plus')}M'inscrire</button>
   </form>`;
 
   const draw = () => {
@@ -95,7 +93,7 @@ export async function renderAuth(container, { onLoggedIn }) {
       <section class="auth-side"><div class="auth-card">
         <div class="seg" role="tablist">
           <button type="button" role="tab" class="${mode === 'login' ? 'on' : ''}" data-act="mode" data-mode="login" aria-selected="${mode === 'login'}">Connexion</button>
-          <button type="button" role="tab" class="${mode === 'signup' ? 'on' : ''}" data-act="mode" data-mode="signup" aria-selected="${mode === 'signup'}">Candidature</button>
+          <button type="button" role="tab" class="${mode === 'signup' ? 'on' : ''}" data-act="mode" data-mode="signup" aria-selected="${mode === 'signup'}">Inscription</button>
         </div>
         ${mode === 'login' ? loginForm() : signupForm()}
       </div></section></div>`);
@@ -117,7 +115,7 @@ export async function renderAuth(container, { onLoggedIn }) {
         const { data, error } = await sb.auth.signUp({
           email: usernameToEmail(user),
           password: d.password,
-          options: { data: { username: user, display_name: d.display_name, branch_wish: d.branch_wish || null, motivation: d.motivation || '' } },
+          options: { data: { username: user, display_name: d.display_name, branch_wish: d.branch_wish || null } },
         });
         if (error) throw error;
         if (!data.session) {

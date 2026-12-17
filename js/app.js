@@ -26,7 +26,7 @@ const ROUTES = [
   { re: new RegExp(`^/archives/${UUID}$`), page: 'chronicle', title: 'Chronique', nav: 'archives', parent: ['Archives', '#/archives'] },
   { re: /^\/branche\/(arcanes|vestiges|rayonnement|exploration)$/, page: 'branch', title: 'Branche', nav: (m) => `b-${m[1]}` },
   { re: /^\/stats$/, page: 'stats', title: 'Statistiques', nav: 'stats' },
-  { re: /^\/gerance(?:\/(membres|roles|paie|tresorerie|ressources|parametres|journal|systeme))?$/, page: 'admin', title: 'Gérance', nav: 'gerance' },
+  { re: /^\/gerance(?:\/(inscriptions|membres|roles|paie|tresorerie|ressources|parametres|journal|systeme))?$/, page: 'admin', title: 'Gérance', nav: 'gerance' },
   { re: /^\/profil$/, page: 'profile', title: 'Mon profil', nav: '' },
 ];
 
@@ -123,7 +123,7 @@ function showStatus({ title, text, extra, poll }) {
       if (!document.body.contains(app.firstElementChild) || !state.session) { clearInterval(t); return; }
       try {
         const me = await rpc('get_me');
-        if (me && me.profile.status === 'actif') { clearInterval(t); toast('Ta candidature est acceptée. Bienvenue dans la section !'); enter(); }
+        if (me && me.profile.status === 'actif') { clearInterval(t); toast('Ton inscription est validée. Bienvenue dans la section !'); enter(); }
       } catch { /* on réessaie */ }
     }, 20000);
     timers.push(t);
@@ -135,13 +135,13 @@ function showMemberStatus() {
   const wish = p.branch_wish ? branchById(p.branch_wish) : null;
   if (p.status === 'en_attente') {
     showStatus({
-      title: 'Candidature envoyée',
-      text: `Bienvenue, ${p.display_name}. La Gérance doit valider ton entrée et t'attribuer une branche. Cette page s'ouvrira toute seule dès que ce sera fait.`,
+      title: 'Inscription envoyée',
+      text: `Bienvenue, ${p.display_name}. La Gérance doit valider ton inscription et t'attribuer une branche. Cette page s'ouvrira toute seule dès que ce sera fait.`,
       extra: wish ? html`<p class="mt"><span class="branch-chip" style="--c:${safeColor(wish.color)}"><i class="gem"></i>Branche souhaitée : ${wish.name}</span></p>` : '',
       poll: true,
     });
   } else if (p.status === 'refuse') {
-    showStatus({ title: 'Candidature refusée', text: "La Gérance n'a pas retenu ta candidature. Tu peux la contacter en jeu pour en parler." });
+    showStatus({ title: 'Inscription refusée', text: "La Gérance n'a pas validé ton inscription. Tu peux la contacter en jeu pour en parler." });
   } else if (p.status === 'suspendu') {
     showStatus({ title: 'Compte suspendu', text: "Ton accès au registre est suspendu par la Gérance. Contacte-la en jeu pour en savoir plus." });
   } else {
@@ -328,7 +328,7 @@ window.addEventListener('hashchange', () => {
 const NOTIF_ICON = {
   expedition: 'compass', depart: 'play', cloture: 'archive', annulation: 'ban', participant: 'user-plus',
   commandement: 'flag', avis: 'sparkle', salaire: 'wallet', annonce: 'megaphone', chronique: 'book',
-  candidature: 'user-plus', bienvenue: 'unlock', branche: 'gem', role: 'shield', logistique: 'inbox',
+  inscription: 'user-plus', candidature: 'user-plus', bienvenue: 'unlock', branche: 'gem', role: 'shield', logistique: 'inbox',
   demande: 'inbox', membre: 'user', stock: 'crate', info: 'bell',
 };
 let floating = null;

@@ -1,4 +1,4 @@
-// Gérance : candidatures, membres, paie, trésorerie, ressources, paramètres, journal, système.
+// Gérance : membres, inscriptions, rôles, paie, trésorerie, ressources, paramètres, journal, système.
 import {
   html, join, attr, rpc, state, bind, CONFIG, branchById, isGerance, money, num, signed, plural,
   fmtDate, fmtDateTime, fmtRel, fmtDuration, toast, busy, openModal, confirmBox, go, currency,
@@ -12,6 +12,7 @@ import { refreshMe } from '../app.js';
 
 const TABS = [
   ['membres', 'Membres', 'users'],
+  ['inscriptions', 'Inscriptions', 'user-plus'],
   ['roles', 'Rôles', 'crown'],
   ['paie', 'Paie', 'wallet'],
   ['tresorerie', 'Trésorerie', 'coins'],
@@ -49,26 +50,60 @@ function detailsList(details) {
 }
 
 // ───────────────────────── Membres ─────────────────────────
-function candidature(p) {
+function inscription(p) {
   return html`<form class="cand" data-form="approve" data-id="${p.id}" novalidate>
-    <div class="row" style="align-items:flex-start">
+    <div class="cand-head">
       ${avatar(p, 'md')}
-      <div class="grow"><b>${p.display_name}</b><div class="xsmall faint">@${p.username} · candidature ${fmtRel(p.created_at)}</div></div>
+      <div class="grow"><b>${p.display_name}</b><div class="xsmall faint">@${p.username} · inscription envoyée ${sentAt(p.created_at)}</div></div>
       ${p.branch_wish ? branchTag(p.branch_wish, `Souhaite ${branchById(p.branch_wish)?.name || ''}`) : ''}
     </div>
-    ${p.motivation ? html`<blockquote class="motivation">${p.motivation}</blockquote>` : html`<p class="small faint">Pas de motivation écrite.</p>`}
     <div class="form-row three">
       <div class="field"><label for="a-b-${p.id}">Branche</label><select class="select" id="a-b-${p.id}" name="branch">${branchOptions(p.branch_wish)}</select></div>
       <div class="field"><label for="a-r-${p.id}">Rôle</label><select class="select" id="a-r-${p.id}" name="role">${roleOptions('membre')}</select></div>
       <div class="field"><label for="a-g-${p.id}">Grade (facultatif)</label><input class="input" id="a-g-${p.id}" name="grade" maxlength="40" placeholder="Ex. Apprenti"></div>
     </div>
     <div class="row-wrap">
-      <button class="btn btn-good btn-sm" type="submit">${icon('check', 'ico-sm')}Accepter</button>
+      <button class="btn btn-good btn-sm" type="submit">${icon('check', 'ico-sm')}Valider l'inscription</button>
       <button class="btn btn-ghost btn-sm" type="button" data-act="reject" data-id="${p.id}">${icon('x', 'ico-sm')}Refuser</button>
     </div>
   </form>`;
 }
 
+function sentAt(d) {
+  const r = fmtRel(d);
+  return /^(il y a|à l'instant)/.test(r) ? r : `le ${r}`;
+}
+
+function inscriptionsTab(d) {
+  const refused = d.members.filter((p) => p.status === 'refuse');
+  return html`
+    <section class="card${d.pending.length ? ' glow' : ''}">
+      <div class="card-h"><h2>${icon('user-plus')}Inscriptions en attente</h2>${d.pending.length ? html`<span class="badge gold">${d.pending.length} en attente</span>` : ''}</div>
+      <div class="card-b">${d.pending.length ? html`
+        <p class="small muted">Choisis la branche et le rôle de chaque personne, puis valide son inscription : elle a accès au site tout de suite.</p>
+        <div class="stack mt">${join(d.pending, inscription)}</div>`
+        : emptyState({ icon: 'user-plus', title: 'Aucune inscription en attente', text: "Chaque nouveau compte arrive ici. Il n'a pas accès au site tant que tu n'as pas validé son inscription.", small: true })}</div>
+    </section>
+    ${refused.length ? html`<section class="card mt-lg">
+      <div class="card-h"><h2>${icon('ban')}Inscriptions refusées</h2><span class="pill-num">${refused.length}</span></div>
+      <div class="card-b">
+        <p class="small muted">Ces comptes n'ont pas accès au site. Remets une inscription en attente pour la valider, ou supprime le compte pour libérer l'identifiant.</p>
+        <div class="table-wrap mt"><table class="table stack">
+          <thead><tr><th>Compte</th><th>Branche souhaitée</th><th>Inscription</th><th></th></tr></thead>
+          <tbody>${join(refused, (p) => html`<tr>
+            <td class="lead">${who(p, { size: 'sm', sub: `@${p.username}`, link: false })}</td>
+            <td data-label="Branche souhaitée">${p.branch_wish ? branchTag(p.branch_wish) : html`<span class="faint small">Aucune</span>`}</td>
+            <td class="small faint nowrap" data-label="Inscription">${fmtDate(p.created_at)}</td>
+            <td class="actions">
+              <button class="btn btn-ghost btn-xs" data-act="unreject" data-id="${p.id}">${icon('back', 'ico-sm')}Remettre en attente</button>
+              <button class="btn btn-ghost btn-xs" data-act="del-member" data-id="${p.id}" aria-label="Supprimer le compte de ${p.display_name}" title="Supprimer le compte">${icon('trash', 'ico-sm')}</button>
+            </td></tr>`)}</tbody>
+        </table></div>
+      </div>
+    </section>` : ''}`;
+}
+
+// ───────────────────────── Membres ─────────────────────────
 function memberRows(list) {
   if (!list.length) return html`<tr><td colspan="7">${emptyState({ icon: 'users', text: 'Aucun membre ne correspond.', small: true })}</td></tr>`;
   return join(list, (p) => html`<tr>
@@ -85,21 +120,20 @@ function memberRows(list) {
     </td></tr>`);
 }
 
+const isMember = (p) => p.status !== 'refuse';
+
 function membersTab(d) {
   const counts = {};
-  d.members.forEach((p) => { counts[p.status] = (counts[p.status] || 0) + 1; });
+  const members = d.members.filter(isMember);
+  members.forEach((p) => { counts[p.status] = (counts[p.status] || 0) + 1; });
   return html`
-    <section class="card${d.pending.length ? ' glow' : ''}">
-      <div class="card-h"><h2>${icon('user-plus')}Candidatures</h2>${d.pending.length ? html`<span class="badge gold">${d.pending.length} en attente</span>` : ''}</div>
-      <div class="card-b">${d.pending.length ? html`<div class="stack">${join(d.pending, candidature)}</div>`
-        : emptyState({ icon: 'user-plus', title: 'Aucune candidature', text: "Les nouveaux comptes attendent ici ta validation avant d'accéder au site.", small: true })}</div>
-    </section>
-    <section class="card mt-lg">
-      <div class="card-h"><h2>${icon('users')}Membres</h2><span class="pill-num">${d.members.length}</span></div>
+    ${d.pending.length ? html`<div class="notice">${icon('user-plus')}<div><b>${plural(d.pending.length, 'inscription attend', 'inscriptions attendent')}</b> ta validation. <a class="gold" href="#/gerance/inscriptions">Valider les inscriptions</a></div></div>` : ''}
+    <section class="card${d.pending.length ? ' mt-lg' : ''}">
+      <div class="card-h"><h2>${icon('users')}Membres</h2><span class="pill-num">${members.length}</span></div>
       <div class="card-b">
         <div class="toolbar">
           <div class="seg" role="group" aria-label="Filtrer par statut">
-            ${join([['actif', 'Actifs'], ['suspendu', 'Suspendus'], ['ancien', 'Anciens'], ['refuse', 'Refusés'], ['tous', 'Tous']], ([k, l]) => html`<button class="${k === 'actif' ? 'on' : ''}" data-act="mfilter" data-f="${k}">${l}${k !== 'tous' ? html` <span class="n">${counts[k] || 0}</span>` : ''}</button>`)}
+            ${join([['actif', 'Actifs'], ['suspendu', 'Suspendus'], ['ancien', 'Anciens'], ['tous', 'Tous']], ([k, l]) => html`<button class="${k === 'actif' ? 'on' : ''}" data-act="mfilter" data-f="${k}">${l}${k !== 'tous' ? html` <span class="n">${counts[k] || 0}</span>` : ''}</button>`)}
           </div>
           <label class="search"><span class="sr-only">Chercher un membre</span>${icon('search')}<input class="input" type="search" placeholder="Chercher un membre" data-input="msearch"></label>
         </div>
@@ -123,7 +157,7 @@ function openMemberModal(p, onDone) {
       </div>
       <div class="form-row">
         <div class="field"><label for="m-g">Grade</label><input class="input" id="m-g" name="grade" maxlength="40" value="${p.grade}" placeholder="Ex. Archéologue confirmé"></div>
-        <div class="field"><label for="m-s">Statut</label><select class="select" id="m-s" name="status">${join(['actif', 'suspendu', 'ancien', 'refuse'], (k) => html`<option value="${k}"${attr(p.status === k, 'selected')}>${MEMBER_STATUS[k]}</option>`)}</select></div>
+        <div class="field"><label for="m-s">Statut</label><select class="select" id="m-s" name="status">${join(['actif', 'suspendu', 'ancien'], (k) => html`<option value="${k}"${attr(p.status === k, 'selected')}>${MEMBER_STATUS[k]}</option>`)}</select></div>
       </div>
       <p class="xsmall faint">Suspendu : plus d'accès au site. Ancien : garde son historique sans accès. Un chef de branche gère la page de sa branche et ses expéditions.</p>
     </div>`,
@@ -588,7 +622,7 @@ function systemTab(d) {
       <section class="card">
         <div class="card-h"><h2>${icon('list')}À faire</h2></div>
         <div class="card-b"><dl class="kv">
-          <dt>Candidatures</dt><dd>${num(d.pending.length)}</dd>
+          <dt>Inscriptions en attente</dt><dd>${num(d.pending.length)}</dd>
           <dt>Expéditions à clôturer</dt><dd>${num(d.counts.waiting_close)}</dd>
           <dt>Participations à payer</dt><dd>${num(d.counts.unpaid)} · ${money(d.counts.unpaid_total)}</dd>
         </dl></div>
@@ -696,11 +730,11 @@ export async function render(ctx) {
     return;
   }
   const d = await rpc('get_admin');
-  const badges = { membres: d.pending.length, paie: d.counts.unpaid_members ?? d.counts.unpaid };
+  const badges = { inscriptions: d.pending.length, paie: d.counts.unpaid_members ?? d.counts.unpaid };
   ctx.root.innerHTML = String(html`
-    ${pageHead({ eyebrow: 'Direction', title: 'Gérance', desc: 'Candidatures, membres et rôles, paie, ressources et réglages de la section.' })}
+    ${pageHead({ eyebrow: 'Direction', title: 'Gérance', desc: 'Membres, inscriptions et rôles, paie, ressources et réglages de la section.' })}
     <nav class="tabs" aria-label="Rubriques de la Gérance">${join(TABS, ([k, l, ic]) => html`<a href="${k === 'membres' ? '#/gerance' : `#/gerance/${k}`}" class="${k === tab ? 'on' : ''}"${attr(k === tab, 'aria-current', 'page')}>${icon(ic, 'ico-sm')}${l}${badges[k] ? html`<span class="n">${badges[k]}</span>` : ''}</a>`)}</nav>
-    <div data-tab>${tab === 'membres' ? membersTab(d) : tab === 'roles' ? rolesTab(d) : tab === 'ressources' ? resourcesTab(d) : tab === 'parametres' ? settingsTab(d)
+    <div data-tab>${tab === 'membres' ? membersTab(d) : tab === 'inscriptions' ? inscriptionsTab(d) : tab === 'roles' ? rolesTab(d) : tab === 'ressources' ? resourcesTab(d) : tab === 'parametres' ? settingsTab(d)
       : tab === 'systeme' ? systemTab(d) : tab === 'journal' ? html`<section class="card"><div class="card-b">
         <div class="toolbar"><div class="seg" role="group" aria-label="Filtrer le journal">${join([['tout', 'Tout'], ['section', 'Section'], ['gerance', 'Gérance']], ([k, l]) => html`<button class="${k === 'tout' ? 'on' : ''}" data-act="lfilter" data-f="${k}">${l}</button>`)}</div>
           <label class="search"><span class="sr-only">Chercher dans le journal</span>${icon('search')}<input class="input" type="search" placeholder="Chercher dans le journal" data-input="lsearch"></label></div>
@@ -717,7 +751,7 @@ export async function render(ctx) {
     const body = ctx.root.querySelector('[data-members]');
     if (!body) return;
     const s = mSearch.trim().toLowerCase();
-    body.innerHTML = String(memberRows(d.members.filter((p) => (mFilter === 'tous' || p.status === mFilter)
+    body.innerHTML = String(memberRows(d.members.filter((p) => isMember(p) && (mFilter === 'tous' || p.status === mFilter)
       && (!s || `${p.display_name} ${p.username} ${p.grade}`.toLowerCase().includes(s)))));
   };
   drawMembers();
@@ -764,16 +798,24 @@ export async function render(ctx) {
 
   bind(ctx.root, {
     'form:approve': async (f, v) => {
+      const p = d.pending.find((x) => x.id === f.dataset.id);
       const btn = f.querySelector('[type=submit]');
       await busy(btn, async () => {
         await rpc('approve_member', { p_user: f.dataset.id, p_branch: v.branch || null, p_role: v.role || 'membre', p_grade: v.grade || '' });
         await refresh();
-      }, 'Candidature acceptée : le membre a accès au site.');
+      }, `Inscription de ${p ? p.display_name : 'ce compte'} validée : accès au site ouvert.`);
     },
     reject: async (el) => {
       const p = d.pending.find((x) => x.id === el.dataset.id);
-      if (!(await confirmBox({ title: 'Refuser la candidature ?', text: `${p.display_name} ne pourra pas accéder au site. Tu peux revenir sur ce choix depuis la liste des membres (filtre Refusés).`, confirm: 'Refuser', danger: true }))) return;
-      await busy(el, async () => { await rpc('reject_member', { p_user: p.id }); await refresh(); }, 'Candidature refusée.');
+      if (!(await confirmBox({ title: "Refuser l'inscription ?", text: `${p.display_name} n'aura pas accès au site. Tu pourras revenir sur ce choix dans les inscriptions refusées, en bas de cette page.`, confirm: 'Refuser', danger: true }))) return;
+      await busy(el, async () => { await rpc('reject_member', { p_user: p.id }); await refresh(); }, 'Inscription refusée.');
+    },
+    unreject: async (el) => {
+      const p = findMember(el.dataset.id);
+      await busy(el, async () => {
+        await rpc('update_member', { p_user: p.id, p_branch: p.branch || null, p_role: p.role || 'membre', p_grade: p.grade || '', p_status: 'en_attente' });
+        await refresh();
+      }, `L'inscription de ${p.display_name} est de nouveau en attente.`);
     },
     mfilter: (el) => { mFilter = el.dataset.f; seg(el); drawMembers(); },
     msearch: (el) => { mSearch = el.value; drawMembers(); },
@@ -828,7 +870,10 @@ export async function render(ctx) {
     pwd: (el) => openPasswordModal(findMember(el.dataset.id)),
     'del-member': async (el) => {
       const p = findMember(el.dataset.id);
-      if (!(await confirmBox({ title: `Supprimer le compte de ${p.display_name} ?`, text: "Le compte et ses connexions sont effacés. Ses participations passées restent dans l'historique, sous « Compte supprimé ». Pour garder sa fiche, passe-le plutôt en Ancien.", confirm: 'Supprimer définitivement', danger: true }))) return;
+      const text = p.status === 'refuse'
+        ? `Le compte est effacé et l'identifiant @${p.username} redevient libre.`
+        : "Le compte et ses connexions sont effacés. Ses participations passées restent dans l'historique, sous « Compte supprimé ». Pour garder sa fiche, passe-le plutôt en Ancien.";
+      if (!(await confirmBox({ title: `Supprimer le compte de ${p.display_name} ?`, text, confirm: 'Supprimer définitivement', danger: true }))) return;
       await busy(el, async () => { await rpc('delete_member', { p_user: p.id }); await refresh(); }, 'Compte supprimé.');
     },
     // Ressources

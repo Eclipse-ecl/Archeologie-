@@ -66,7 +66,7 @@ function alerts(d) {
       La clôture verse le butin dans l'entrepôt et rend les salaires payables.</div></div>`);
   }
   if (d.pending) {
-    out.push(html`<div class="notice">${icon('user-plus')}<div><b>${plural(d.pending, 'candidature attend', 'candidatures attendent')}</b> ta décision. <a class="gold" href="#/gerance/membres">Voir les candidatures</a></div></div>`);
+    out.push(html`<div class="notice">${icon('user-plus')}<div><b>${plural(d.pending, 'inscription attend', 'inscriptions attendent')}</b> ta validation. <a class="gold" href="#/gerance/inscriptions">Valider les inscriptions</a></div></div>`);
   }
   return out.length ? html`<div class="stack" style="margin:18px 0 0">${out}</div>` : '';
 }

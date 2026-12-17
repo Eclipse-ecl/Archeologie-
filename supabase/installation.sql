@@ -383,6 +383,22 @@ create table if not exists public.heartbeat (
 );
 insert into public.heartbeat (id) values (1) on conflict (id) do nothing;
 
+-- Ancien vocabulaire : les notifications et le journal déjà enregistrés passent de « candidature » à « inscription ».
+update public.notifications
+   set kind = 'inscription', title = replace(title, 'Nouvelle candidature : ', 'Nouvelle inscription : '),
+       body = 'Une inscription attend ta validation.', link = '#/gerance/inscriptions'
+ where kind = 'candidature';
+update public.notifications
+   set body = replace(body, 'Ta candidature est acceptée.', 'Ton inscription est validée.')
+ where kind = 'bienvenue' and body like 'Ta candidature est acceptée.%';
+update public.activity_log
+   set action = 'membre.inscription', summary = 'a envoyé son inscription', link = '#/gerance/inscriptions'
+ where action = 'membre.candidature';
+update public.activity_log
+   set summary = replace(summary, 'a refusé la candidature de ', 'a refusé l''inscription de '),
+       link = '#/gerance/inscriptions'
+ where action = 'membre.refuse' and summary like 'a refusé la candidature de %';
+
 -- ═════════════════════════════ OUTILS ═════════════════════════════════════
 
 create or replace function public.is_active() returns boolean
@@ -555,9 +571,9 @@ begin
   end if;
   v_first := not exists (select 1 from public.profiles where role = 'gerance' and status = 'actif');
 
-  insert into public.profiles (id, username, display_name, branch_wish, motivation, status, role,
+  insert into public.profiles (id, username, display_name, branch_wish, status, role,
                                joined_at, branch, avatar_hue)
-  values (new.id, v_user, v_display, v_wish, left(coalesce(meta->>'motivation', ''), 1500),
+  values (new.id, v_user, v_display, v_wish,
           case when v_first then 'actif' else 'en_attente' end,
           case when v_first then 'gerance' else 'membre' end,
           case when v_first then now() end,
@@ -570,10 +586,10 @@ begin
   else
     perform public._notify_many(
       (select coalesce(array_agg(id), '{}') from public.profiles where status = 'actif' and role = 'gerance'),
-      'candidature', 'Nouvelle candidature : ' || v_display,
-      'Une demande d''entrée attend ta décision.', '#/gerance/membres');
-    perform public._log('membre.candidature', format('%s a demandé à rejoindre la section', v_display),
-                        '#/gerance/membres', 'gerance', null, new.id);
+      'inscription', 'Nouvelle inscription : ' || v_display,
+      'Une inscription attend ta validation.', '#/gerance/inscriptions');
+    perform public._log('membre.inscription', 'a envoyé son inscription',
+                        '#/gerance/inscriptions', 'gerance', null, new.id);
   end if;
   return new;
 end $$;
@@ -819,8 +835,8 @@ begin
          grade = left(coalesce(p_grade, ''), 40), joined_at = coalesce(joined_at, now())
   where id = p_user;
   perform public._notify(p_user, 'bienvenue', 'Bienvenue dans la section !',
-    case when v_bname is not null then 'Ta candidature est acceptée. Tu rejoins la branche ' || v_bname || '.'
-         else 'Ta candidature est acceptée.' end, '#/qg');
+    case when v_bname is not null then 'Ton inscription est validée. Tu rejoins la branche ' || v_bname || '.'
+         else 'Ton inscription est validée.' end, '#/qg');
   perform public._log('membre.accepte',
     format('a accueilli %s dans la section%s', t.display_name,
            case when v_bname is not null then ' (branche ' || v_bname || ')' else '' end),
@@ -837,8 +853,8 @@ begin
   if t.id is null then raise exception 'Membre introuvable.'; end if;
   if t.status <> 'en_attente' then raise exception 'Cette personne n''est pas en attente.'; end if;
   update public.profiles set status = 'refuse' where id = p_user;
-  perform public._log('membre.refuse', format('a refusé la candidature de %s', t.display_name),
-                      '#/gerance/membres', 'gerance');
+  perform public._log('membre.refuse', format('a refusé l''inscription de %s', t.display_name),
+                      '#/gerance/inscriptions', 'gerance');
 end $$;
 
 create or replace function public.update_member(p_user uuid, p_branch text, p_role text, p_grade text,

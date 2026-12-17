@@ -27,7 +27,7 @@ Dans le dépôt GitHub : Settings → Pages → Build and deployment → Source 
 
 ### 4. Créer le premier compte
 
-Le tout premier compte créé sur le site devient Gérance. Les suivants arrivent en attente : la Gérance les accepte dans Gérance → Membres en choisissant leur branche et leur rôle (membre ou chef).
+Le tout premier compte créé sur le site devient Gérance. Les suivants arrivent en attente et n'ont pas accès au site : la Gérance valide chaque inscription dans Gérance → Inscriptions, en choisissant la branche et le rôle de la personne. Une inscription refusée reste dans la même page : on peut la remettre en attente ou supprimer le compte pour libérer l'identifiant.
 
 ### 5. Remplir l'Atlas
 
@@ -48,7 +48,7 @@ Si le projet a quand même été mis en pause, il se relance depuis le tableau d
 
 ### Rôles
 
-- Gérance : voit tout, accepte les membres, règle les paramètres, valide la paie.
+- Gérance : voit tout, valide les inscriptions, règle les paramètres, valide la paie.
 - Chef de branche : gère les expéditions de sa branche.
 - Membre : s'inscrit aux expéditions, consulte son casier et la page de sa branche.
 
