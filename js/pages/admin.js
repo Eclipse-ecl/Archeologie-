@@ -5,13 +5,14 @@ import {
   ROLES, MEMBER_STATUS, RARITY, TREASURY_KIND,
 } from '../core.js';
 import { icon, stars, resArt, RESOURCE_ICONS } from '../icons.js';
-import { pageHead, who, avatar, branchTag, roleTag, tierBadge, rarityTag, emptyState, stat, memberSelect } from '../ui.js';
+import { pageHead, who, avatar, branchTag, roleTag, tierBadge, rarityTag, emptyState, stat, memberSelect, safeColor } from '../ui.js';
 import { openTreasuryModal } from './treasury.js';
 import { openPricesModal } from './stock.js';
 import { refreshMe } from '../app.js';
 
 const TABS = [
   ['membres', 'Membres', 'users'],
+  ['roles', 'Rôles', 'crown'],
   ['paie', 'Paie', 'wallet'],
   ['tresorerie', 'Trésorerie', 'coins'],
   ['ressources', 'Ressources', 'crate'],
@@ -23,6 +24,8 @@ const STATUS_BADGE = { actif: 'good', suspendu: 'warn', ancien: 'plain', refuse:
 
 const branchOptions = (sel) => html`<option value="">Sans branche</option>${join(state.branches, (b) => html`<option value="${b.id}"${attr(sel === b.id, 'selected')}>${b.name}</option>`)}`;
 const roleOptions = (sel) => join(Object.entries(ROLES), ([k, l]) => html`<option value="${k}"${attr(sel === k, 'selected')}>${l}</option>`);
+// Changements de rôles pas encore enregistrés (gardés si la page se recharge)
+const roleEdits = new Map();
 
 // Montant d'une participation, même calcul que la base (participation_pay)
 export function payFor(s, { tier, minutes, chest, leader, absent, rating }) {
@@ -601,6 +604,85 @@ function systemTab(d) {
   </div>`;
 }
 
+// ───────────────────────── Rôles ─────────────────────────
+const sameRole = (p, e) => (p.branch || '') === e.branch && p.role === e.role && (p.grade || '').trim() === e.grade.trim();
+const currentRole = (p) => roleEdits.get(p.id) || { branch: p.branch || '', role: p.role, grade: p.grade || '' };
+
+function orgList(list, empty) {
+  if (!list.length) return html`<p class="xsmall faint">${empty}</p>`;
+  return html`<ul class="org-list">${join(list, (p) => html`<li>${who(p, { size: 'sm', sub: p.grade || '', crown: p.role === 'gerance' })}</li>`)}</ul>`;
+}
+
+function orgChart(active) {
+  const ger = active.filter((p) => p.role === 'gerance');
+  const loose = active.filter((p) => !p.branch && p.role !== 'gerance');
+  return html`<section class="card">
+    <div class="card-h"><h2>${icon('crown')}Organisation de la section</h2><span class="pill-num">${active.length}</span></div>
+    <div class="card-b">
+      <div class="org-top">
+        <div class="org-label">${icon('crown', 'ico-sm')}Gérance</div>
+        ${orgList(ger, 'Personne à la Gérance.')}
+      </div>
+      <div class="org-branches">${join(state.branches, (b) => {
+        const people = active.filter((p) => p.branch === b.id);
+        const chefs = people.filter((p) => p.role === 'chef');
+        return html`<div class="org-branch" style="--c:${safeColor(b.color)}">
+          <div class="org-bh">${branchTag(b.id)}<span class="pill-num">${people.length}</span></div>
+          <div class="org-sub">${chefs.length > 1 ? 'Chefs' : 'Chef'}</div>
+          ${orgList(chefs, 'Pas de chef')}
+          <div class="org-sub">Membres</div>
+          ${orgList(people.filter((p) => p.role !== 'chef'), 'Aucun membre')}
+        </div>`;
+      })}</div>
+      ${loose.length ? html`<div class="notice mt">${icon('alert')}<div><b>Sans branche :</b> ${loose.map((p) => p.display_name).join(', ')}. Choisis leur branche dans le tableau ci-dessous.</div></div>` : ''}
+    </div>
+  </section>`;
+}
+
+// Sur téléphone, « Chef » tient dans la liste déroulante
+const roleOptionsFit = (sel) => {
+  const small = window.matchMedia('(max-width: 420px)').matches;
+  return join(Object.entries(ROLES), ([k, l]) => html`<option value="${k}"${attr(sel === k, 'selected')}>${small && k === 'chef' ? 'Chef' : l}</option>`);
+};
+
+function roleRow(p) {
+  const e = roleEdits.get(p.id);
+  const c = currentRole(p);
+  return html`<tr data-id="${p.id}" class="${e ? 'dirty' : ''}">
+    <td class="lead">${who(p, { size: 'sm', sub: `@${p.username}${p.id === state.me.id ? ' · toi' : ''}`, crown: p.role === 'gerance' })}</td>
+    <td data-label="Branche"><select class="select" data-change="r-edit" data-f="branch" aria-label="Branche de ${p.display_name}">${branchOptions(c.branch)}</select></td>
+    <td data-label="Rôle"><select class="select" data-change="r-edit" data-f="role" aria-label="Rôle de ${p.display_name}">${roleOptionsFit(c.role)}</select></td>
+    <td data-label="Grade"><input class="input" data-input="r-edit" data-f="grade" maxlength="40" value="${c.grade}" placeholder="Aucun" aria-label="Grade de ${p.display_name}"></td>
+    <td class="actions"><button class="btn btn-ghost btn-xs" type="button" data-act="r-undo" data-id="${p.id}"${attr(!e, 'hidden')} aria-label="Annuler les changements de ${p.display_name}">${icon('back', 'ico-sm')}Annuler</button></td>
+  </tr>`;
+}
+
+function rolesTab(d) {
+  const active = d.members.filter((p) => p.status === 'actif');
+  const filters = [['tous', 'Tous'], ['gerance', 'Gérance'], ...state.branches.map((b) => [b.id, b.name]), ['aucune', 'Sans branche']];
+  return html`
+    ${orgChart(active)}
+    <section class="card mt-lg">
+      <div class="card-h"><h2>${icon('edit')}Changer les rôles</h2></div>
+      <div class="card-b">
+        <div class="toolbar">
+          <div class="seg" role="group" aria-label="Filtrer par branche">${join(filters, ([k, l]) => html`<button class="${k === 'tous' ? 'on' : ''}" data-act="r-filter" data-f="${k}">${l}</button>`)}</div>
+          <label class="search"><span class="sr-only">Chercher un membre</span>${icon('search')}<input class="input" type="search" placeholder="Chercher un membre" data-input="r-search"></label>
+        </div>
+        <div class="table-wrap"><table class="table stack roles-table">
+          <thead><tr><th>Membre</th><th>Branche</th><th>Rôle</th><th>Grade</th><th></th></tr></thead>
+          <tbody data-rrows></tbody>
+        </table></div>
+        <p class="xsmall faint mt">Gérance : accès à tout le site, paie et réglages compris. Chef de branche : gère la page et les expéditions de sa branche. Membre : participe aux expéditions et voit la page de sa branche. Le grade est un titre libre affiché sous le nom. Les comptes suspendus ou anciens se gèrent dans l'onglet Membres.</p>
+      </div>
+    </section>
+    <div class="save-bar" data-savebar hidden>
+      <span class="grow" data-n></span>
+      <button class="btn btn-ghost btn-sm" type="button" data-act="r-reset">Tout annuler</button>
+      <button class="btn btn-gold btn-sm" type="button" data-act="r-save">${icon('check', 'ico-sm')}Enregistrer</button>
+    </div>`;
+}
+
 // ───────────────────────── Page ─────────────────────────
 export async function render(ctx) {
   const tab = ctx.params[0] || 'membres';
@@ -616,9 +698,9 @@ export async function render(ctx) {
   const d = await rpc('get_admin');
   const badges = { membres: d.pending.length, paie: d.counts.unpaid_members ?? d.counts.unpaid };
   ctx.root.innerHTML = String(html`
-    ${pageHead({ eyebrow: 'Direction', title: 'Gérance', desc: 'Candidatures, membres, paie, ressources et réglages de la section.' })}
+    ${pageHead({ eyebrow: 'Direction', title: 'Gérance', desc: 'Candidatures, membres et rôles, paie, ressources et réglages de la section.' })}
     <nav class="tabs" aria-label="Rubriques de la Gérance">${join(TABS, ([k, l, ic]) => html`<a href="${k === 'membres' ? '#/gerance' : `#/gerance/${k}`}" class="${k === tab ? 'on' : ''}"${attr(k === tab, 'aria-current', 'page')}>${icon(ic, 'ico-sm')}${l}${badges[k] ? html`<span class="n">${badges[k]}</span>` : ''}</a>`)}</nav>
-    <div data-tab>${tab === 'membres' ? membersTab(d) : tab === 'ressources' ? resourcesTab(d) : tab === 'parametres' ? settingsTab(d)
+    <div data-tab>${tab === 'membres' ? membersTab(d) : tab === 'roles' ? rolesTab(d) : tab === 'ressources' ? resourcesTab(d) : tab === 'parametres' ? settingsTab(d)
       : tab === 'systeme' ? systemTab(d) : tab === 'journal' ? html`<section class="card"><div class="card-b">
         <div class="toolbar"><div class="seg" role="group" aria-label="Filtrer le journal">${join([['tout', 'Tout'], ['section', 'Section'], ['gerance', 'Gérance']], ([k, l]) => html`<button class="${k === 'tout' ? 'on' : ''}" data-act="lfilter" data-f="${k}">${l}</button>`)}</div>
           <label class="search"><span class="sr-only">Chercher dans le journal</span>${icon('search')}<input class="input" type="search" placeholder="Chercher dans le journal" data-input="lsearch"></label></div>
@@ -639,6 +721,36 @@ export async function render(ctx) {
       && (!s || `${p.display_name} ${p.username} ${p.grade}`.toLowerCase().includes(s)))));
   };
   drawMembers();
+  // Rôles
+  let rFilter = 'tous';
+  let rSearch = '';
+  const syncBar = () => {
+    const bar = ctx.root.querySelector('[data-savebar]');
+    if (!bar) return;
+    bar.hidden = !roleEdits.size;
+    bar.querySelector('[data-n]').textContent = plural(roleEdits.size, 'modification non enregistrée', 'modifications non enregistrées');
+  };
+  const drawRoles = () => {
+    const body = ctx.root.querySelector('[data-rrows]');
+    if (!body) return;
+    for (const [id, e] of roleEdits) {
+      const p = d.members.find((x) => x.id === id);
+      if (!p || p.status !== 'actif' || sameRole(p, e)) roleEdits.delete(id);
+    }
+    const s = rSearch.trim().toLowerCase();
+    const list = d.members.filter((p) => {
+      if (p.status !== 'actif') return false;
+      const c = currentRole(p);
+      if (rFilter === 'gerance' && c.role !== 'gerance') return false;
+      if (rFilter === 'aucune' && c.branch) return false;
+      if (!['tous', 'gerance', 'aucune'].includes(rFilter) && c.branch !== rFilter) return false;
+      return !s || `${p.display_name} ${p.username} ${c.grade}`.toLowerCase().includes(s);
+    });
+    body.innerHTML = String(list.length ? join(list, roleRow)
+      : html`<tr><td colspan="5">${emptyState({ icon: 'users', text: 'Personne ne correspond.', small: true })}</td></tr>`);
+    syncBar();
+  };
+  drawRoles();
   // Journal
   let lFilter = 'tout';
   let lSearch = '';
@@ -666,6 +778,53 @@ export async function render(ctx) {
     mfilter: (el) => { mFilter = el.dataset.f; seg(el); drawMembers(); },
     msearch: (el) => { mSearch = el.value; drawMembers(); },
     'edit-member': (el) => openMemberModal(findMember(el.dataset.id), refresh),
+    // Rôles
+    'r-filter': (el) => { rFilter = el.dataset.f; seg(el); drawRoles(); },
+    'r-search': (el) => { rSearch = el.value; drawRoles(); },
+    'r-edit': (el) => {
+      const tr = el.closest('tr[data-id]');
+      const p = findMember(tr.dataset.id);
+      const e = { ...currentRole(p), [el.dataset.f]: el.value };
+      if (sameRole(p, e)) roleEdits.delete(p.id); else roleEdits.set(p.id, e);
+      tr.classList.toggle('dirty', roleEdits.has(p.id));
+      tr.querySelector('[data-act="r-undo"]').hidden = !roleEdits.has(p.id);
+      syncBar();
+    },
+    'r-undo': (el) => { roleEdits.delete(el.dataset.id); drawRoles(); },
+    'r-reset': () => { roleEdits.clear(); drawRoles(); },
+    'r-save': async (el) => {
+      const changes = [...roleEdits].map(([id, v]) => ({ p: findMember(id), v })).filter((c) => c.p);
+      if (!changes.length) return;
+      const names = (list) => list.map((c) => c.p.display_name).join(', ');
+      const toGer = changes.filter((c) => c.v.role === 'gerance' && c.p.role !== 'gerance');
+      const fromGer = changes.filter((c) => c.p.role === 'gerance' && c.v.role !== 'gerance');
+      const selfOut = fromGer.some((c) => c.p.id === state.me.id);
+      if (toGer.length || fromGer.length) {
+        const text = [
+          toGer.length ? `${names(toGer)} ${toGer.length > 1 ? 'entrent' : 'entre'} à la Gérance : accès à tout le site, paie et réglages compris.` : '',
+          fromGer.length ? `${names(fromGer)} ${fromGer.length > 1 ? 'quittent' : 'quitte'} la Gérance.` : '',
+          selfOut ? "Tu perds toi-même l'accès à la Gérance." : '',
+        ].filter(Boolean).join(' ');
+        if (!(await confirmBox({ title: 'Changer la Gérance ?', text, confirm: 'Confirmer', danger: selfOut, icon: 'crown' }))) return;
+      }
+      // Les entrées à la Gérance passent avant les départs : il en reste toujours une.
+      const rank = (c) => (c.v.role === 'gerance' ? 0 : c.p.role === 'gerance' ? 2 : 1);
+      changes.sort((a, b) => rank(a) - rank(b));
+      await busy(el, async () => {
+        let saved = 0;
+        try {
+          for (const { p, v } of changes) {
+            await rpc('update_member', { p_user: p.id, p_branch: v.branch || null, p_role: v.role, p_grade: v.grade.trim(), p_status: p.status });
+            roleEdits.delete(p.id);
+            saved += 1;
+          }
+        } finally {
+          // refreshMe recharge tout si mon propre rôle a changé
+          if (saved) { await refreshMe(); if (isGerance()) await refresh(); }
+        }
+        if (!isGerance()) go('#/qg');
+      }, changes.length > 1 ? `${changes.length} fiches mises à jour.` : 'Fiche mise à jour.');
+    },
     pwd: (el) => openPasswordModal(findMember(el.dataset.id)),
     'del-member': async (el) => {
       const p = findMember(el.dataset.id);

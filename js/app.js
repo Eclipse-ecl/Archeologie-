@@ -26,7 +26,7 @@ const ROUTES = [
   { re: new RegExp(`^/archives/${UUID}$`), page: 'chronicle', title: 'Chronique', nav: 'archives', parent: ['Archives', '#/archives'] },
   { re: /^\/branche\/(arcanes|vestiges|rayonnement|exploration)$/, page: 'branch', title: 'Branche', nav: (m) => `b-${m[1]}` },
   { re: /^\/stats$/, page: 'stats', title: 'Statistiques', nav: 'stats' },
-  { re: /^\/gerance(?:\/(membres|paie|tresorerie|ressources|parametres|journal|systeme))?$/, page: 'admin', title: 'Gérance', nav: 'gerance' },
+  { re: /^\/gerance(?:\/(membres|roles|paie|tresorerie|ressources|parametres|journal|systeme))?$/, page: 'admin', title: 'Gérance', nav: 'gerance' },
   { re: /^\/profil$/, page: 'profile', title: 'Mon profil', nav: '' },
 ];
 

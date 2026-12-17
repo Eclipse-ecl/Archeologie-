@@ -52,6 +52,8 @@ Si le projet a quand même été mis en pause, il se relance depuis le tableau d
 - Chef de branche : gère les expéditions de sa branche.
 - Membre : s'inscrit aux expéditions, consulte son casier et la page de sa branche.
 
+L'onglet Gérance → Rôles montre qui est à la Gérance et qui est dans chaque branche, chefs compris. On y change la branche ou le rôle de chacun, on peut ajouter un grade, puis on enregistre tout d'un coup. Le site garde toujours au moins une personne à la Gérance.
+
 Une page de branche n'est ouverte qu'aux membres de la branche et à la Gérance. Cette règle est appliquée par la base elle-même (Row Level Security), pas seulement par l'affichage.
 
 ### Expéditions
