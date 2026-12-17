@@ -1,7 +1,7 @@
 // Démarrage, coquille (menu, barre du haut), navigation, notifications, temps réel.
 import {
   sb, state, html, raw, join, toast, go, rpc, q, isGerance, inBranch, fmtRel, debounce, modalOpen, friendly,
-  AppError, bind, branchById,
+  AppError, bind, branchById, wishesOf,
 } from './core.js';
 import { icon, defsSprite } from './icons.js';
 import { avatar, openLaunchModal, loading, errorView, roleLabel, safeColor } from './ui.js';
@@ -132,12 +132,13 @@ function showStatus({ title, text, extra, poll }) {
 
 function showMemberStatus() {
   const p = state.me;
-  const wish = p.branch_wish ? branchById(p.branch_wish) : null;
+  const wishes = wishesOf(p).map(branchById).filter(Boolean);
   if (p.status === 'en_attente') {
     showStatus({
       title: 'Inscription envoyée',
       text: `Bienvenue, ${p.display_name}. La Gérance doit valider ton inscription et t'attribuer une branche. Cette page s'ouvrira toute seule dès que ce sera fait.`,
-      extra: wish ? html`<p class="mt"><span class="branch-chip" style="--c:${safeColor(wish.color)}"><i class="gem"></i>Branche souhaitée : ${wish.name}</span></p>` : '',
+      extra: wishes.length ? html`<div class="wish-line"><span class="small muted">${wishes.length > 1 ? 'Branches souhaitées' : 'Branche souhaitée'}</span>
+        ${join(wishes, (b) => html`<span class="branch-chip" style="--c:${safeColor(b.color)}"><i class="gem"></i>${b.name}</span>`)}</div>` : '',
       poll: true,
     });
   } else if (p.status === 'refuse') {

@@ -1,5 +1,5 @@
 // Connexion et inscription (création de compte).
-import { sb, html, join, attr, bind, usernameToEmail, normalizeLogin, friendly, state, q } from '../core.js';
+import { sb, html, join, bind, usernameToEmail, normalizeLogin, friendly, state, q } from '../core.js';
 import { icon } from '../icons.js';
 import { safeColor } from '../ui.js';
 
@@ -82,11 +82,13 @@ export async function renderAuth(container, { onLoggedIn }) {
       <div class="field"><label for="s-pass2">Confirmation</label>
         <input class="input" id="s-pass2" name="password2" type="password" autocomplete="new-password" minlength="6" required></div>
     </div>
-    <div class="field"><span class="label">Branche souhaitée</span>
-      <div class="choice-grid branches">${join(branches, (b, i) => html`<label class="choice">
-        <input type="radio" name="branch_wish" value="${b.id}"${attr(i === 0, 'checked')}>
+    <div class="field"><span class="label" id="s-wish">Branches souhaitées</span>
+      <div class="choice-grid branches" role="group" aria-labelledby="s-wish" aria-describedby="s-wish-hint">${join(branches, (b) => html`<label class="choice">
+        <input type="checkbox" name="branch_wishes" value="${b.id}">
         <i class="gem" style="--c:${safeColor(b.color)}"></i>
-        <span class="c-title">${b.name}</span><span class="c-sub">${b.tagline || ''}</span></label>`)}</div>
+        <span class="c-title">${b.name}</span><span class="c-sub">${b.tagline || ''}</span>
+        <span class="c-check">${icon('check')}</span></label>`)}</div>
+      <span class="hint" id="s-wish-hint">Coche une ou plusieurs branches. La Gérance choisit ensuite celle où tu entres.</span>
     </div>
     <button class="btn btn-gold btn-lg btn-block" type="submit" data-submit>${icon('user-plus')}M'inscrire</button>
   </form>`;
@@ -115,10 +117,12 @@ export async function renderAuth(container, { onLoggedIn }) {
         if (!d.display_name || d.display_name.length < 2) throw new Error('Indique le nom à afficher.');
         if (!d.password || d.password.length < 6) throw new Error('Le mot de passe doit faire au moins 6 caractères.');
         if (d.password !== d.password2) throw new Error('Les deux mots de passe ne sont pas identiques.');
+        const wishes = [...f.querySelectorAll('input[name="branch_wishes"]:checked')].map((i) => i.value);
+        if (!wishes.length) throw new Error('Choisis au moins une branche.');
         // Le compte est créé par la base, déjà confirmé : Supabase n'envoie aucun e-mail.
         const email = usernameToEmail(user);
         const { error: regError } = await sb.rpc('register', {
-          p_email: email, p_display_name: d.display_name.trim(), p_password: d.password, p_branch_wish: d.branch_wish || null,
+          p_email: email, p_display_name: d.display_name.trim(), p_password: d.password, p_branch_wishes: wishes,
         });
         if (regError) throw regError;
         const { error } = await sb.auth.signInWithPassword({ email, password: d.password });

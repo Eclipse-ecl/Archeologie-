@@ -25,7 +25,7 @@ Dans le dépôt GitHub : Settings → Pages → Build and deployment → Source 
 
 ### 4. Créer le premier compte
 
-Le tout premier compte créé sur le site devient Gérance. Les suivants arrivent en attente et n'ont pas accès au site : la Gérance valide chaque inscription dans Gérance → Inscriptions, en choisissant la branche et le rôle de la personne. Une inscription refusée reste dans la même page : on peut la remettre en attente ou supprimer le compte pour libérer l'identifiant.
+Le tout premier compte créé sur le site devient Gérance. Les suivants arrivent en attente et n'ont pas accès au site. À l'inscription, chacun coche une ou plusieurs branches souhaitées. La Gérance les voit sur sa carte dans Gérance → Inscriptions, choisit la branche et le rôle de la personne, puis valide son inscription. Une inscription refusée reste dans la même page : on peut la remettre en attente ou supprimer le compte pour libérer l'identifiant.
 
 ### 5. Remplir l'Atlas
 

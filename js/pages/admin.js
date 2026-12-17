@@ -2,7 +2,7 @@
 import {
   html, join, attr, rpc, state, bind, CONFIG, branchById, isGerance, money, num, signed, plural,
   fmtDate, fmtDateTime, fmtRel, fmtDuration, toast, busy, openModal, confirmBox, go, currency,
-  ROLES, MEMBER_STATUS, RARITY, TREASURY_KIND,
+  ROLES, MEMBER_STATUS, RARITY, TREASURY_KIND, wishesOf,
 } from '../core.js';
 import { icon, stars, resArt, RESOURCE_ICONS } from '../icons.js';
 import { pageHead, who, avatar, branchTag, roleTag, tierBadge, rarityTag, emptyState, stat, memberSelect, safeColor } from '../ui.js';
@@ -55,10 +55,10 @@ function inscription(p) {
     <div class="cand-head">
       ${avatar(p, 'md')}
       <div class="grow"><b>${p.display_name}</b><div class="xsmall faint">@${p.username} · inscription envoyée ${sentAt(p.created_at)}</div></div>
-      ${p.branch_wish ? branchTag(p.branch_wish, `Souhaite ${branchById(p.branch_wish)?.name || ''}`) : ''}
+      ${wishTags(p)}
     </div>
     <div class="form-row three">
-      <div class="field"><label for="a-b-${p.id}">Branche</label><select class="select" id="a-b-${p.id}" name="branch">${branchOptions(p.branch_wish)}</select></div>
+      <div class="field"><label for="a-b-${p.id}">Branche</label><select class="select" id="a-b-${p.id}" name="branch">${branchOptions(wishesOf(p)[0])}</select></div>
       <div class="field"><label for="a-r-${p.id}">Rôle</label><select class="select" id="a-r-${p.id}" name="role">${roleOptions('membre')}</select></div>
       <div class="field"><label for="a-g-${p.id}">Grade (facultatif)</label><input class="input" id="a-g-${p.id}" name="grade" maxlength="40" placeholder="Ex. Apprenti"></div>
     </div>
@@ -67,6 +67,12 @@ function inscription(p) {
       <button class="btn btn-ghost btn-sm" type="button" data-act="reject" data-id="${p.id}">${icon('x', 'ico-sm')}Refuser</button>
     </div>
   </form>`;
+}
+
+function wishTags(p) {
+  const list = wishesOf(p);
+  if (!list.length) return html`<span class="xsmall faint">Pas de branche souhaitée</span>`;
+  return html`<span class="wish-tags"><span class="xsmall faint">${list.length > 1 ? 'Souhaite :' : 'Souhaite'}</span>${join(list, (id) => branchTag(id))}</span>`;
 }
 
 function sentAt(d) {
@@ -89,10 +95,10 @@ function inscriptionsTab(d) {
       <div class="card-b">
         <p class="small muted">Ces comptes n'ont pas accès au site. Remets une inscription en attente pour la valider, ou supprime le compte pour libérer l'identifiant.</p>
         <div class="table-wrap mt"><table class="table stack">
-          <thead><tr><th>Compte</th><th>Branche souhaitée</th><th>Inscription</th><th></th></tr></thead>
+          <thead><tr><th>Compte</th><th>Branches souhaitées</th><th>Inscription</th><th></th></tr></thead>
           <tbody>${join(refused, (p) => html`<tr>
             <td class="lead">${who(p, { size: 'sm', sub: `@${p.username}`, link: false })}</td>
-            <td data-label="Branche souhaitée">${p.branch_wish ? branchTag(p.branch_wish) : html`<span class="faint small">Aucune</span>`}</td>
+            <td data-label="Branches souhaitées">${wishesOf(p).length ? html`<span class="wish-tags">${join(wishesOf(p), (id) => branchTag(id))}</span>` : html`<span class="faint small">Aucune</span>`}</td>
             <td class="small faint nowrap" data-label="Inscription">${fmtDate(p.created_at)}</td>
             <td class="actions">
               <button class="btn btn-ghost btn-xs" data-act="unreject" data-id="${p.id}">${icon('back', 'ico-sm')}Remettre en attente</button>

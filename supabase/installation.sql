@@ -53,6 +53,7 @@ create table if not exists public.profiles (
   status        text not null default 'en_attente'
                 check (status in ('en_attente','actif','suspendu','ancien','refuse')),
   branch_wish   text references public.branches(id) on delete set null,
+  branch_wishes text[] not null default '{}',
   motivation    text not null default '',
   bio           text not null default '',
   avatar_hue    int  not null default 38 check (avatar_hue between 0 and 359),
@@ -60,6 +61,10 @@ create table if not exists public.profiles (
   last_seen_at  timestamptz,
   created_at    timestamptz not null default now()
 );
+-- Branches souhaitées à l'inscription (plusieurs possibles). branch_wish garde la première.
+alter table public.profiles add column if not exists branch_wishes text[] not null default '{}';
+update public.profiles set branch_wishes = array[branch_wish]
+ where branch_wish is not null and branch_wishes = '{}';
 
 -- Paramètres généraux (une seule ligne)
 create table if not exists public.settings (
@@ -554,6 +559,7 @@ declare
   v_base    text;
   v_display text;
   v_wish    text;
+  v_wishes  text[];
   v_first   boolean;
   v_i       int := 0;
 begin
@@ -570,15 +576,19 @@ begin
   end loop;
 
   v_display := left(coalesce(nullif(btrim(meta->>'display_name'), ''), v_user), 40);
-  v_wish := nullif(meta->>'branch_wish', '');
-  if v_wish is not null and not exists (select 1 from public.branches where id = v_wish) then
-    v_wish := null;
-  end if;
+  -- Branches souhaitées : la liste branch_wishes, ou l'ancien champ branch_wish seul.
+  -- Seules les branches qui existent sont gardées, dans l'ordre des branches.
+  select coalesce(array_agg(b.id order by b.sort_order, b.id), '{}') into v_wishes
+  from public.branches b
+  where b.id in (select jsonb_array_elements_text(case when jsonb_typeof(meta->'branch_wishes') = 'array'
+                                                       then meta->'branch_wishes' else '[]'::jsonb end)
+                 union select meta->>'branch_wish');
+  v_wish := v_wishes[1];
   v_first := not exists (select 1 from public.profiles where role = 'gerance' and status = 'actif');
 
-  insert into public.profiles (id, username, display_name, branch_wish, status, role,
+  insert into public.profiles (id, username, display_name, branch_wish, branch_wishes, status, role,
                                joined_at, branch, avatar_hue)
-  values (new.id, v_user, v_display, v_wish,
+  values (new.id, v_user, v_display, v_wish, v_wishes,
           case when v_first then 'actif' else 'en_attente' end,
           case when v_first then 'gerance' else 'membre' end,
           case when v_first then now() end,
@@ -936,15 +946,16 @@ end $$;
 -- Inscription depuis le site. Le compte est créé déjà confirmé : Supabase n'envoie aucun e-mail,
 -- donc ni le réglage « Confirm email » ni la limite de 2 e-mails par heure ne bloquent les inscriptions.
 -- Le déclencheur on_auth_user_created crée ensuite la fiche du membre, en attente de validation.
+drop function if exists public.register(text, text, text, text);
 create or replace function public.register(p_email text, p_display_name text, p_password text,
-                                           p_branch_wish text default null)
+                                           p_branch_wish text default null, p_branch_wishes text[] default null)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare
-  v_email text := lower(btrim(coalesce(p_email, '')));
-  v_user  text := split_part(lower(btrim(coalesce(p_email, ''))), '@', 1);
-  v_name  text := left(btrim(coalesce(p_display_name, '')), 40);
-  v_wish  text := nullif(btrim(coalesce(p_branch_wish, '')), '');
-  v_id    uuid := gen_random_uuid();
+  v_email  text := lower(btrim(coalesce(p_email, '')));
+  v_user   text := split_part(lower(btrim(coalesce(p_email, ''))), '@', 1);
+  v_name   text := left(btrim(coalesce(p_display_name, '')), 40);
+  v_wishes text[];
+  v_id     uuid := gen_random_uuid();
 begin
   if v_email !~ '^[a-z0-9._-]{3,24}@[a-z0-9-]+(\.[a-z0-9-]+)+$' or v_user ~ '(^\.|\.$|\.\.)' then
     raise exception 'L''identifiant doit faire 3 à 24 caractères : lettres, chiffres, espaces, point, tiret ou tiret bas.';
@@ -954,7 +965,9 @@ begin
     raise exception 'Le mot de passe doit faire au moins 6 caractères.';
   end if;
   if octet_length(p_password) > 72 then raise exception 'Le mot de passe est trop long (72 caractères au plus).'; end if;
-  if v_wish is not null and not exists (select 1 from public.branches where id = v_wish) then v_wish := null; end if;
+  select coalesce(array_agg(b.id order by b.sort_order, b.id), '{}') into v_wishes
+  from public.branches b
+  where b.id = any(coalesce(p_branch_wishes, '{}') || coalesce(p_branch_wish, ''));
   if exists (select 1 from auth.users where lower(email) = v_email)
      or exists (select 1 from public.profiles where username = v_user) then
     raise exception 'Cet identifiant est déjà pris.';
@@ -974,7 +987,7 @@ begin
     values ('00000000-0000-0000-0000-000000000000', v_id, 'authenticated', 'authenticated', v_email,
             extensions.crypt(p_password, extensions.gen_salt('bf', 10)), now(),
             '{"provider": "email", "providers": ["email"]}'::jsonb,
-            jsonb_build_object('username', v_user, 'display_name', v_name, 'branch_wish', v_wish),
+            jsonb_build_object('username', v_user, 'display_name', v_name, 'branch_wishes', to_jsonb(v_wishes)),
             now(), now(), '', '', '', '');
     insert into auth.identities (provider_id, user_id, identity_data, provider, last_sign_in_at,
                                  created_at, updated_at)
@@ -2861,7 +2874,7 @@ end $$;
 
 grant execute on function public.is_active(), public.is_gerance(), public.my_branch(), public.in_branch(text),
                           public.is_chef_of(text), public.can_manage_stock(), public.can_manage_expedition(uuid),
-                          public.keep_alive(text), public.register(text, text, text, text)
+                          public.keep_alive(text), public.register(text, text, text, text, text[])
   to anon;
 
 -- ═════════════════════════════ TEMPS RÉEL ═════════════════════════════════

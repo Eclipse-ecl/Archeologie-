@@ -32,6 +32,9 @@ export const state = {
 };
 
 export const branchById = (id) => state.branches.find((b) => b.id === id) || null;
+// Branches souhaitées à l'inscription : la liste, ou l'ancien champ seul.
+export const wishesOf = (p) => (p && Array.isArray(p.branch_wishes) && p.branch_wishes.length ? p.branch_wishes
+  : (p && p.branch_wish ? [p.branch_wish] : []));
 export const isGerance = () => state.me && state.me.role === 'gerance' && state.me.status === 'actif';
 export const inBranch = (id) => isGerance() || (state.me && state.me.branch === id);
 export const isChefOf = (id) => isGerance() || (state.me && state.me.role === 'chef' && state.me.branch === id);
