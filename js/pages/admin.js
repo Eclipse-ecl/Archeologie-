@@ -2,10 +2,10 @@
 import {
   html, join, attr, rpc, state, bind, CONFIG, branchById, isGerance, money, num, signed, plural,
   fmtDate, fmtDateTime, fmtRel, fmtDuration, toast, busy, openModal, confirmBox, go, currency,
-  ROLES, MEMBER_STATUS, RARITY, TREASURY_KIND, wishesOf,
+  ROLES, MEMBER_STATUS, RARITY, TREASURY_KIND, wishesOf, branchesOf,
 } from '../core.js';
 import { icon, stars, resArt, RESOURCE_ICONS } from '../icons.js';
-import { pageHead, who, avatar, branchTag, roleTag, tierBadge, rarityTag, emptyState, stat, memberSelect, safeColor } from '../ui.js';
+import { pageHead, who, avatar, branchTag, branchTags, roleTag, tierBadge, rarityTag, emptyState, stat, memberSelect, safeColor } from '../ui.js';
 import { openTreasuryModal } from './treasury.js';
 import { openPricesModal } from './stock.js';
 import { refreshMe } from '../app.js';
@@ -25,6 +25,38 @@ const STATUS_BADGE = { actif: 'good', suspendu: 'warn', ancien: 'plain', refuse:
 
 const branchOptions = (sel) => html`<option value="">Sans branche</option>${join(state.branches, (b) => html`<option value="${b.id}"${attr(sel === b.id, 'selected')}>${b.name}</option>`)}`;
 const roleOptions = (sel) => join(Object.entries(ROLES), ([k, l]) => html`<option value="${k}"${attr(sel === k, 'selected')}>${l}</option>`);
+
+// ───── Branches d'un membre : une principale (celle qu'un chef dirige) et d'autres en plus ─────
+const alsoOf = (p) => branchesOf(p).filter((id) => id !== p.branch);
+const allOf = (main, also) => (main ? [main, ...also.filter((id) => id !== main)] : []);
+const pickedAlso = (box) => [...box.querySelectorAll('input[name="also"]:checked')].map((i) => i.value);
+
+// Cases « Aussi dans » : la branche principale n'y figure pas, et sans principale il n'y en a pas.
+function alsoChips(main, also, { label, act = '' }) {
+  return html`<div class="bpick-list" role="group" aria-label="${label}">${join(state.branches, (b) => html`<label class="bpick" style="--c:${safeColor(b.color)}"${attr(b.id === main, 'hidden')}>
+    <input type="checkbox" name="also" value="${b.id}"${attr(b.id !== main && also.includes(b.id), 'checked')}${attr(!!act, 'data-change', act)}>${icon('plus', 'bp-off')}${icon('check', 'bp-on')}<span>${b.name}</span></label>`)}</div>`;
+}
+
+// Après un changement de branche principale
+function syncPicker(box) {
+  const sel = box.querySelector('[data-main]');
+  const zone = box.querySelector('[data-also]');
+  if (!sel || !zone) return;
+  const main = sel.value;
+  zone.hidden = !main;
+  zone.querySelectorAll('input[name="also"]').forEach((i) => {
+    i.closest('.bpick').hidden = i.value === main;
+    if (!main || i.value === main) i.checked = false;
+  });
+}
+
+// Champs du formulaire d'inscription et de la fiche membre
+function branchFields(main, also, who) {
+  return html`<div class="field bpick-field" data-also${attr(!main, 'hidden')}>
+    <span class="label">Autres branches (facultatif)</span>
+    ${alsoChips(main, also, { label: `Autres branches de ${who}` })}
+  </div>`;
+}
 // Changements de rôles pas encore enregistrés (gardés si la page se recharge)
 const roleEdits = new Map();
 
@@ -58,10 +90,11 @@ function inscription(p) {
       ${wishTags(p)}
     </div>
     <div class="form-row three">
-      <div class="field"><label for="a-b-${p.id}">Branche</label><select class="select" id="a-b-${p.id}" name="branch">${branchOptions(wishesOf(p)[0])}</select></div>
+      <div class="field"><label for="a-b-${p.id}">Branche principale</label><select class="select" id="a-b-${p.id}" name="branch" data-main data-change="bp-main">${branchOptions(wishesOf(p)[0])}</select></div>
       <div class="field"><label for="a-r-${p.id}">Rôle</label><select class="select" id="a-r-${p.id}" name="role">${roleOptions('membre')}</select></div>
       <div class="field"><label for="a-g-${p.id}">Grade (facultatif)</label><input class="input" id="a-g-${p.id}" name="grade" maxlength="40" placeholder="Ex. Apprenti"></div>
     </div>
+    ${branchFields(wishesOf(p)[0], wishesOf(p).slice(1), p.display_name)}
     <div class="row-wrap">
       <button class="btn btn-good btn-sm" type="submit">${icon('check', 'ico-sm')}Valider l'inscription</button>
       <button class="btn btn-ghost btn-sm" type="button" data-act="reject" data-id="${p.id}">${icon('x', 'ico-sm')}Refuser</button>
@@ -86,7 +119,7 @@ function inscriptionsTab(d) {
     <section class="card${d.pending.length ? ' glow' : ''}">
       <div class="card-h"><h2>${icon('user-plus')}Inscriptions en attente</h2>${d.pending.length ? html`<span class="badge gold">${d.pending.length} en attente</span>` : ''}</div>
       <div class="card-b">${d.pending.length ? html`
-        <p class="small muted">Choisis la branche et le rôle de chaque personne, puis valide son inscription : elle a accès au site tout de suite.</p>
+        <p class="small muted">Choisis la branche principale et le rôle de chaque personne, ajoute d'autres branches si besoin, puis valide son inscription : elle a accès au site tout de suite.</p>
         <div class="stack mt">${join(d.pending, inscription)}</div>`
         : emptyState({ icon: 'user-plus', title: 'Aucune inscription en attente', text: "Chaque nouveau compte arrive ici. Il n'a pas accès au site tant que tu n'as pas validé son inscription.", small: true })}</div>
     </section>
@@ -114,7 +147,7 @@ function memberRows(list) {
   if (!list.length) return html`<tr><td colspan="7">${emptyState({ icon: 'users', text: 'Aucun membre ne correspond.', small: true })}</td></tr>`;
   return join(list, (p) => html`<tr>
     <td class="lead">${who(p, { size: 'sm', sub: p.grade || `@${p.username}`, crown: p.role === 'gerance' })}</td>
-    <td data-label="Branche">${p.branch ? branchTag(p.branch) : html`<span class="faint small">Aucune</span>`}</td>
+    <td data-label="Branches">${branchTags(p)}</td>
     <td data-label="Rôle">${roleTag(p.role)}</td>
     <td data-label="Statut"><span class="badge ${STATUS_BADGE[p.status] || 'plain'}">${MEMBER_STATUS[p.status] || p.status}</span></td>
     <td class="num" data-label="Expéditions">${num(p.expeditions)}</td>
@@ -144,7 +177,7 @@ function membersTab(d) {
           <label class="search"><span class="sr-only">Chercher un membre</span>${icon('search')}<input class="input" type="search" placeholder="Chercher un membre" data-input="msearch"></label>
         </div>
         <div class="table-wrap"><table class="table stack">
-          <thead><tr><th>Membre</th><th>Branche</th><th>Rôle</th><th>Statut</th><th class="num">Expé.</th><th>Vu</th><th></th></tr></thead>
+          <thead><tr><th>Membre</th><th>Branches</th><th>Rôle</th><th>Statut</th><th class="num">Expé.</th><th>Vu</th><th></th></tr></thead>
           <tbody data-members></tbody>
         </table></div>
       </div>
@@ -158,17 +191,20 @@ function openMemberModal(p, onDone) {
     body: html`<div class="form">
       <div class="row">${avatar(p, 'md')}<div><b>${p.display_name}</b><div class="xsmall faint">@${p.username}${p.joined_at ? ` · membre depuis le ${fmtDate(p.joined_at)}` : ''}</div></div></div>
       <div class="form-row">
-        <div class="field"><label for="m-b">Branche</label><select class="select" id="m-b" name="branch">${branchOptions(p.branch)}</select></div>
+        <div class="field"><label for="m-b">Branche principale</label><select class="select" id="m-b" name="branch" data-main>${branchOptions(p.branch)}</select></div>
         <div class="field"><label for="m-r">Rôle</label><select class="select" id="m-r" name="role">${roleOptions(p.role)}</select></div>
       </div>
+      ${branchFields(p.branch, alsoOf(p), p.display_name)}
       <div class="form-row">
         <div class="field"><label for="m-g">Grade</label><input class="input" id="m-g" name="grade" maxlength="40" value="${p.grade}" placeholder="Ex. Archéologue confirmé"></div>
         <div class="field"><label for="m-s">Statut</label><select class="select" id="m-s" name="status">${join(['actif', 'suspendu', 'ancien'], (k) => html`<option value="${k}"${attr(p.status === k, 'selected')}>${MEMBER_STATUS[k]}</option>`)}</select></div>
       </div>
-      <p class="xsmall faint">Suspendu : plus d'accès au site. Ancien : garde son historique sans accès. Un chef de branche gère la page de sa branche et ses expéditions.</p>
+      <p class="xsmall faint">Suspendu : plus d'accès au site. Ancien : garde son historique sans accès. Un chef de branche gère la page et les expéditions de sa branche principale.</p>
     </div>`,
+    onMount: (dlg) => dlg.addEventListener('change', (e) => { if (e.target.matches('[data-main]')) syncPicker(dlg); }),
     onSubmit: async (f, v) => {
-      await rpc('update_member', { p_user: p.id, p_branch: v.branch || null, p_role: v.role, p_grade: v.grade || '', p_status: v.status });
+      await rpc('update_member', { p_user: p.id, p_branch: v.branch || null, p_role: v.role, p_grade: v.grade || '', p_status: v.status,
+        p_branches: allOf(v.branch, pickedAlso(f)) });
       toast('Fiche mise à jour.');
       await onDone();
     },
@@ -645,8 +681,10 @@ function systemTab(d) {
 }
 
 // ───────────────────────── Rôles ─────────────────────────
-const sameRole = (p, e) => (p.branch || '') === e.branch && p.role === e.role && (p.grade || '').trim() === e.grade.trim();
-const currentRole = (p) => roleEdits.get(p.id) || { branch: p.branch || '', role: p.role, grade: p.grade || '' };
+const sameSet = (a, b) => [...a].sort().join() === [...b].sort().join();
+const sameRole = (p, e) => (p.branch || '') === e.branch && sameSet(alsoOf(p), e.also) && p.role === e.role
+  && (p.grade || '').trim() === e.grade.trim();
+const currentRole = (p) => roleEdits.get(p.id) || { branch: p.branch || '', also: alsoOf(p), role: p.role, grade: p.grade || '' };
 
 function orgList(list, empty) {
   if (!list.length) return html`<p class="xsmall faint">${empty}</p>`;
@@ -655,7 +693,7 @@ function orgList(list, empty) {
 
 function orgChart(active) {
   const ger = active.filter((p) => p.role === 'gerance');
-  const loose = active.filter((p) => !p.branch && p.role !== 'gerance');
+  const loose = active.filter((p) => !branchesOf(p).length && p.role !== 'gerance');
   return html`<section class="card">
     <div class="card-h"><h2>${icon('crown')}Organisation de la section</h2><span class="pill-num">${active.length}</span></div>
     <div class="card-b">
@@ -664,14 +702,15 @@ function orgChart(active) {
         ${orgList(ger, 'Personne à la Gérance.')}
       </div>
       <div class="org-branches">${join(state.branches, (b) => {
-        const people = active.filter((p) => p.branch === b.id);
-        const chefs = people.filter((p) => p.role === 'chef');
+        const people = active.filter((p) => branchesOf(p).includes(b.id));
+        // Un chef ne dirige que sa branche principale
+        const chefs = people.filter((p) => p.role === 'chef' && p.branch === b.id);
         return html`<div class="org-branch" style="--c:${safeColor(b.color)}">
           <div class="org-bh">${branchTag(b.id)}<span class="pill-num">${people.length}</span></div>
           <div class="org-sub">${chefs.length > 1 ? 'Chefs' : 'Chef'}</div>
           ${orgList(chefs, 'Pas de chef')}
           <div class="org-sub">Membres</div>
-          ${orgList(people.filter((p) => p.role !== 'chef'), 'Aucun membre')}
+          ${orgList(people.filter((p) => !chefs.includes(p)), 'Aucun membre')}
         </div>`;
       })}</div>
       ${loose.length ? html`<div class="notice mt">${icon('alert')}<div><b>Sans branche :</b> ${loose.map((p) => p.display_name).join(', ')}. Choisis leur branche dans le tableau ci-dessous.</div></div>` : ''}
@@ -690,7 +729,10 @@ function roleRow(p) {
   const c = currentRole(p);
   return html`<tr data-id="${p.id}" class="${e ? 'dirty' : ''}">
     <td class="lead">${who(p, { size: 'sm', sub: `@${p.username}${p.id === state.me.id ? ' · toi' : ''}`, crown: p.role === 'gerance' })}</td>
-    <td data-label="Branche"><select class="select" data-change="r-edit" data-f="branch" aria-label="Branche de ${p.display_name}">${branchOptions(c.branch)}</select></td>
+    <td data-label="Branches" class="bcell">
+      <select class="select" data-main data-change="r-edit" data-f="branch" aria-label="Branche principale de ${p.display_name}">${branchOptions(c.branch)}</select>
+      <div class="bpick-row" data-also${attr(!c.branch, 'hidden')}><span class="bpick-cap" aria-hidden="true">Aussi dans</span>${alsoChips(c.branch, c.also, { label: `Autres branches de ${p.display_name}`, act: 'r-edit' })}</div>
+    </td>
     <td data-label="Rôle"><select class="select" data-change="r-edit" data-f="role" aria-label="Rôle de ${p.display_name}">${roleOptionsFit(c.role)}</select></td>
     <td data-label="Grade"><input class="input" data-input="r-edit" data-f="grade" maxlength="40" value="${c.grade}" placeholder="Aucun" aria-label="Grade de ${p.display_name}"></td>
     <td class="actions"><button class="btn btn-ghost btn-xs" type="button" data-act="r-undo" data-id="${p.id}"${attr(!e, 'hidden')} aria-label="Annuler les changements de ${p.display_name}">${icon('back', 'ico-sm')}Annuler</button></td>
@@ -710,10 +752,10 @@ function rolesTab(d) {
           <label class="search"><span class="sr-only">Chercher un membre</span>${icon('search')}<input class="input" type="search" placeholder="Chercher un membre" data-input="r-search"></label>
         </div>
         <div class="table-wrap"><table class="table stack roles-table">
-          <thead><tr><th>Membre</th><th>Branche</th><th>Rôle</th><th>Grade</th><th></th></tr></thead>
+          <thead><tr><th>Membre</th><th>Branches</th><th>Rôle</th><th>Grade</th><th></th></tr></thead>
           <tbody data-rrows></tbody>
         </table></div>
-        <p class="xsmall faint mt">Gérance : accès à tout le site, paie et réglages compris. Chef de branche : gère la page et les expéditions de sa branche. Membre : participe aux expéditions et voit la page de sa branche. Le grade est un titre libre affiché sous le nom. Les comptes suspendus ou anciens se gèrent dans l'onglet Membres.</p>
+        <p class="xsmall faint mt">Gérance : accès à tout le site, paie et réglages compris. Chef de branche : gère la page et les expéditions de sa branche principale. Membre : participe aux expéditions et voit la page de ses branches. « Aussi dans » ajoute d'autres branches à la principale : la personne voit leurs pages et leurs expéditions réservées. Le grade est un titre libre affiché sous le nom. Les comptes suspendus ou anciens se gèrent dans l'onglet Membres.</p>
       </div>
     </section>
     <div class="save-bar" data-savebar hidden>
@@ -783,7 +825,7 @@ export async function render(ctx) {
       const c = currentRole(p);
       if (rFilter === 'gerance' && c.role !== 'gerance') return false;
       if (rFilter === 'aucune' && c.branch) return false;
-      if (!['tous', 'gerance', 'aucune'].includes(rFilter) && c.branch !== rFilter) return false;
+      if (!['tous', 'gerance', 'aucune'].includes(rFilter) && !allOf(c.branch, c.also).includes(rFilter)) return false;
       return !s || `${p.display_name} ${p.username} ${c.grade}`.toLowerCase().includes(s);
     });
     body.innerHTML = String(list.length ? join(list, roleRow)
@@ -807,7 +849,8 @@ export async function render(ctx) {
       const p = d.pending.find((x) => x.id === f.dataset.id);
       const btn = f.querySelector('[type=submit]');
       await busy(btn, async () => {
-        await rpc('approve_member', { p_user: f.dataset.id, p_branch: v.branch || null, p_role: v.role || 'membre', p_grade: v.grade || '' });
+        await rpc('approve_member', { p_user: f.dataset.id, p_branch: v.branch || null, p_role: v.role || 'membre', p_grade: v.grade || '',
+          p_branches: allOf(v.branch, pickedAlso(f)) });
         await refresh();
       }, `Inscription de ${p ? p.display_name : 'ce compte'} validée : accès au site ouvert.`);
     },
@@ -826,13 +869,20 @@ export async function render(ctx) {
     mfilter: (el) => { mFilter = el.dataset.f; seg(el); drawMembers(); },
     msearch: (el) => { mSearch = el.value; drawMembers(); },
     'edit-member': (el) => openMemberModal(findMember(el.dataset.id), refresh),
+    'bp-main': (el) => syncPicker(el.closest('form')),
     // Rôles
     'r-filter': (el) => { rFilter = el.dataset.f; seg(el); drawRoles(); },
     'r-search': (el) => { rSearch = el.value; drawRoles(); },
     'r-edit': (el) => {
       const tr = el.closest('tr[data-id]');
       const p = findMember(tr.dataset.id);
-      const e = { ...currentRole(p), [el.dataset.f]: el.value };
+      if (el.matches('[data-main]')) syncPicker(tr);
+      const e = {
+        branch: tr.querySelector('[data-main]').value,
+        also: pickedAlso(tr),
+        role: tr.querySelector('[data-f="role"]').value,
+        grade: tr.querySelector('[data-f="grade"]').value,
+      };
       if (sameRole(p, e)) roleEdits.delete(p.id); else roleEdits.set(p.id, e);
       tr.classList.toggle('dirty', roleEdits.has(p.id));
       tr.querySelector('[data-act="r-undo"]').hidden = !roleEdits.has(p.id);
@@ -862,7 +912,8 @@ export async function render(ctx) {
         let saved = 0;
         try {
           for (const { p, v } of changes) {
-            await rpc('update_member', { p_user: p.id, p_branch: v.branch || null, p_role: v.role, p_grade: v.grade.trim(), p_status: p.status });
+            await rpc('update_member', { p_user: p.id, p_branch: v.branch || null, p_role: v.role, p_grade: v.grade.trim(), p_status: p.status,
+              p_branches: allOf(v.branch, v.also) });
             roleEdits.delete(p.id);
             saved += 1;
           }

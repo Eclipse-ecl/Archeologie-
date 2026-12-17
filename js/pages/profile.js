@@ -1,5 +1,5 @@
 // Mon profil : nom affiché, présentation, couleur, mot de passe.
-import { html, rpc, sb, state, bind, fmtDate, busy, ROLES, initials, AppError, friendly } from '../core.js';
+import { html, join, rpc, sb, state, bind, fmtDate, busy, ROLES, initials, AppError, friendly, branchesOf } from '../core.js';
 import { icon } from '../icons.js';
 import { pageHead, avatar, branchChip, roleTag } from '../ui.js';
 import { refreshMe } from '../app.js';
@@ -21,7 +21,7 @@ export async function render(ctx) {
             <span data-preview>${avatar(me, 'xl', { ring: true })}</span>
             <div style="min-width:0"><b data-prev-name class="wrap-any">${me.display_name}</b>
               <div class="small faint">@${me.username}</div>
-              <div class="row-wrap" style="margin-top:8px">${me.branch ? branchChip(me.branch) : ''}${roleTag(me.role)}</div></div>
+              <div class="row-wrap" style="margin-top:8px">${join(branchesOf(me), (id) => branchChip(id))}${roleTag(me.role)}</div></div>
           </div>
           <div class="field"><label for="pf-n">Nom affiché</label><input class="input" id="pf-n" name="display_name" maxlength="40" required value="${me.display_name}" data-input="prev"></div>
           <div class="field"><label for="pf-h">Couleur du médaillon</label>

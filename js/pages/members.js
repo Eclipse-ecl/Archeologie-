@@ -1,7 +1,9 @@
 // Annuaire des membres, par branche.
-import { html, join, rpc, state, bind, num, hours, fmtRel, branchById } from '../core.js';
+import { html, join, rpc, state, bind, num, hours, fmtRel, branchById, branchesOf } from '../core.js';
 import { icon } from '../icons.js';
 import { pageHead, avatar, roleTag, branchTag, emptyState, safeColor } from '../ui.js';
+
+const inB = (m, id) => branchesOf(m).includes(id);
 
 export async function render(ctx) {
   const all = await rpc('get_members');
@@ -9,7 +11,7 @@ export async function render(ctx) {
   let search = '';
   const active = all.filter((m) => m.status === 'actif');
   const former = all.filter((m) => m.status === 'ancien');
-  const counts = Object.fromEntries(state.branches.map((b) => [b.id, active.filter((m) => m.branch === b.id).length]));
+  const counts = Object.fromEntries(state.branches.map((b) => [b.id, active.filter((m) => inB(m, b.id)).length]));
 
   const card = (m) => {
     const b = m.branch ? branchById(m.branch) : null;
@@ -19,7 +21,7 @@ export async function render(ctx) {
         <span style="position:relative">${avatar(m, 'md', { ring: !!b, crown: m.role === 'gerance' })}${online ? html`<span class="online" title="En ligne"></span>` : ''}</span>
         <div style="min-width:0"><h3>${m.display_name}</h3><div class="grade">${m.grade || '@' + m.username}</div></div>
       </div>
-      <div class="row-wrap">${branchTag(m.branch)}${m.role !== 'membre' ? roleTag(m.role) : ''}</div>
+      <div class="row-wrap">${branchesOf(m).length ? join(branchesOf(m), (id) => branchTag(id)) : branchTag(null)}${m.role !== 'membre' ? roleTag(m.role) : ''}</div>
       ${m.bio ? html`<p class="bio">${m.bio}</p>` : ''}
       <div class="nums">
         <div><b>${num(m.expeditions)}</b><span>expéditions</span></div>
@@ -31,7 +33,7 @@ export async function render(ctx) {
   };
 
   const list = () => {
-    const pool = filter === 'anciens' ? former : active.filter((m) => filter === 'toutes' || m.branch === filter);
+    const pool = filter === 'anciens' ? former : active.filter((m) => filter === 'toutes' || inB(m, filter));
     const s = search.toLowerCase();
     const items = s ? pool.filter((m) => `${m.display_name} ${m.username} ${m.grade}`.toLowerCase().includes(s)) : pool;
     return items.length ? html`<div class="member-grid">${join(items, card)}</div>`

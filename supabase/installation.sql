@@ -48,6 +48,7 @@ create table if not exists public.profiles (
   username      text not null unique,
   display_name  text not null,
   branch        text references public.branches(id) on delete set null,
+  branches      text[] not null default '{}',
   role          text not null default 'membre' check (role in ('membre','chef','gerance')),
   grade         text not null default '',
   status        text not null default 'en_attente'
@@ -61,6 +62,11 @@ create table if not exists public.profiles (
   last_seen_at  timestamptz,
   created_at    timestamptz not null default now()
 );
+-- Branches d'un membre : branch est la principale (celle dont un chef est chef),
+-- branches les contient toutes, la principale comprise.
+alter table public.profiles add column if not exists branches text[] not null default '{}';
+update public.profiles set branches = array[branch] where branch is not null and branches = '{}';
+
 -- Branches souhaitées à l'inscription (plusieurs possibles). branch_wish garde la première.
 alter table public.profiles add column if not exists branch_wishes text[] not null default '{}';
 update public.profiles set branch_wishes = array[branch_wish]
@@ -427,9 +433,15 @@ language sql stable security definer set search_path = public as $$
   select branch from public.profiles where id = auth.uid() and status = 'actif';
 $$;
 
+-- Toutes les branches du membre connecté (la principale et les autres)
+create or replace function public.my_branches() returns text[]
+language sql stable security definer set search_path = public as $$
+  select coalesce((select branches from public.profiles where id = auth.uid() and status = 'actif'), '{}');
+$$;
+
 create or replace function public.in_branch(p_branch text) returns boolean
 language sql stable security definer set search_path = public as $$
-  select coalesce(public.is_gerance() or (p_branch is not null and public.my_branch() = p_branch), false);
+  select coalesce(public.is_gerance() or (p_branch is not null and p_branch = any(public.my_branches())), false);
 $$;
 
 create or replace function public.is_chef_of(p_branch text) returns boolean
@@ -441,7 +453,7 @@ $$;
 
 create or replace function public.can_manage_stock() returns boolean
 language sql stable security definer set search_path = public as $$
-  select coalesce(public.is_gerance() or public.my_branch() = 'rayonnement', false);
+  select coalesce(public.is_gerance() or 'rayonnement' = any(public.my_branches()), false);
 $$;
 
 create or replace function public.can_manage_expedition(p_id uuid) returns boolean
@@ -516,13 +528,13 @@ $$;
 create or replace function public._active_ids(p_branch text default null, p_except uuid default null)
 returns uuid[] language sql stable security definer set search_path = public as $$
   select coalesce(array_agg(id), '{}') from public.profiles
-  where status = 'actif' and (p_branch is null or branch = p_branch) and id is distinct from p_except;
+  where status = 'actif' and (p_branch is null or p_branch = any(branches)) and id is distinct from p_except;
 $$;
 
 create or replace function public._mini(p_id uuid) returns jsonb
 language sql stable security definer set search_path = public as $$
   select jsonb_build_object('id', p.id, 'display_name', p.display_name, 'username', p.username,
-           'branch', p.branch, 'role', p.role, 'grade', p.grade, 'avatar_hue', p.avatar_hue,
+           'branch', p.branch, 'branches', p.branches, 'role', p.role, 'grade', p.grade, 'avatar_hue', p.avatar_hue,
            'status', p.status)
   from public.profiles p where p.id = p_id;
 $$;
@@ -612,6 +624,39 @@ end $$;
 create or replace trigger on_auth_user_created
   after insert on auth.users
   for each row execute function public.handle_new_user();
+
+-- Branches d'un membre : branches contient toujours la principale, sans doublon, dans l'ordre des branches.
+-- Si seule la principale change, elle remplace l'ancienne et les autres branches restent.
+create or replace function public._profile_branches() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  -- Seule la branche principale change, vers une branche où la personne n'est pas encore :
+  -- c'est un déménagement, l'ancienne principale est retirée.
+  if tg_op = 'UPDATE' and new.branches is not distinct from old.branches
+     and new.branch is distinct from old.branch
+     and not (coalesce(new.branch, '') = any(coalesce(new.branches, '{}'))) then
+    new.branches := array_remove(old.branches, old.branch);
+  end if;
+  select coalesce(array_agg(b.id order by b.sort_order, b.id), '{}') into new.branches
+  from public.branches b
+  where b.id = any(coalesce(new.branches, '{}') || new.branch);
+  if new.branch is null or not (new.branch = any(new.branches)) then
+    new.branch := new.branches[1];
+  end if;
+  return new;
+end $$;
+
+create or replace trigger profiles_branches
+  before insert or update of branch, branches on public.profiles
+  for each row execute function public._profile_branches();
+
+-- « Arcanes », « Arcanes et Exploration », « Arcanes, Vestiges et Exploration »
+create or replace function public._branch_names(p_ids text[]) returns text
+language sql stable security definer set search_path = public as $$
+  with n as (select b.name, row_number() over (order by b.sort_order, b.id) as i, count(*) over () as c
+             from public.branches b where b.id = any(coalesce(p_ids, '{}')))
+  select string_agg(case when i = 1 then '' when i = c then ' et ' else ', ' end || name, '' order by i) from n;
+$$;
 
 -- Chaque mouvement de stock met à jour la quantité (refusé si le stock passerait sous zéro)
 create or replace function public._apply_stock_movement() returns trigger
@@ -831,30 +876,38 @@ begin
   where id = auth.uid();
 end $$;
 
+drop function if exists public.approve_member(uuid, text, text, text);
 create or replace function public.approve_member(p_user uuid, p_branch text, p_role text default 'membre',
-                                                 p_grade text default '')
+                                                 p_grade text default '', p_branches text[] default null)
 returns void language plpgsql security definer set search_path = public as $$
 declare
   me public.profiles := public._gerance();
   t  public.profiles;
-  v_bname text;
+  v_new   text[];
+  v_names text;
 begin
   select * into t from public.profiles where id = p_user for update;
   if t.id is null then raise exception 'Membre introuvable.'; end if;
-  if p_branch is not null then
-    select name into v_bname from public.branches where id = p_branch;
-    if v_bname is null then raise exception 'Branche inconnue.'; end if;
+  if p_branch is not null and not exists (select 1 from public.branches where id = p_branch) then
+    raise exception 'Branche inconnue.';
   end if;
   if coalesce(p_role, 'membre') not in ('membre', 'chef', 'gerance') then raise exception 'Rôle inconnu.'; end if;
-  update public.profiles set status = 'actif', branch = p_branch, role = coalesce(p_role, 'membre'),
-         grade = left(coalesce(p_grade, ''), 40), joined_at = coalesce(joined_at, now())
-  where id = p_user;
+  update public.profiles
+     set status = 'actif', branch = p_branch,
+         branches = case when p_branch is null then '{}' else coalesce(p_branches, '{}') end,
+         role = coalesce(p_role, 'membre'), grade = left(coalesce(p_grade, ''), 40),
+         joined_at = coalesce(joined_at, now())
+   where id = p_user
+  returning branches into v_new;
+  v_names := public._branch_names(v_new);
   perform public._notify(p_user, 'bienvenue', 'Bienvenue dans la section !',
-    case when v_bname is not null then 'Ton inscription est validée. Tu rejoins la branche ' || v_bname || '.'
+    case when cardinality(v_new) > 1 then 'Ton inscription est validée. Tu rejoins les branches ' || v_names || '.'
+         when cardinality(v_new) = 1 then 'Ton inscription est validée. Tu rejoins la branche ' || v_names || '.'
          else 'Ton inscription est validée.' end, '#/qg');
   perform public._log('membre.accepte',
     format('a accueilli %s dans la section%s', t.display_name,
-           case when v_bname is not null then ' (branche ' || v_bname || ')' else '' end),
+           case when cardinality(v_new) > 1 then ' (branches ' || v_names || ')'
+                when cardinality(v_new) = 1 then ' (branche ' || v_names || ')' else '' end),
     '#/casier/' || p_user);
 end $$;
 
@@ -872,13 +925,15 @@ begin
                       '#/gerance/inscriptions', 'gerance');
 end $$;
 
+drop function if exists public.update_member(uuid, text, text, text, text);
 create or replace function public.update_member(p_user uuid, p_branch text, p_role text, p_grade text,
-                                                p_status text)
+                                                p_status text, p_branches text[] default null)
 returns void language plpgsql security definer set search_path = public as $$
 declare
   me public.profiles := public._gerance();
   t  public.profiles;
-  v_bname text;
+  v_new text[];
+  v_b   record;
 begin
   select * into t from public.profiles where id = p_user for update;
   if t.id is null then raise exception 'Membre introuvable.'; end if;
@@ -891,20 +946,26 @@ begin
      and (select count(*) from public.profiles where role = 'gerance' and status = 'actif') <= 1 then
     raise exception 'Il doit rester au moins une personne à la Gérance.';
   end if;
+  -- p_branches absent (ancienne page) : les autres branches restent, seule la principale change.
   update public.profiles set
-    branch = p_branch, role = p_role, grade = left(coalesce(p_grade, ''), 40), status = p_status,
+    branch = p_branch,
+    branches = case when p_branch is null then '{}'
+                    when p_branches is null then array_remove(t.branches, t.branch)
+                    else p_branches end,
+    role = p_role, grade = left(coalesce(p_grade, ''), 40), status = p_status,
     joined_at = case when p_status = 'actif' then coalesce(joined_at, now()) else joined_at end
-  where id = p_user;
+  where id = p_user
+  returning branches into v_new;
   if p_role is distinct from t.role then
     perform public._notify(p_user, 'role', 'Ton rôle a changé',
       'Tu es maintenant ' || case p_role when 'gerance' then 'à la Gérance' when 'chef' then 'chef de branche'
                                          else 'membre' end || '.', '#/casier');
   end if;
-  if p_branch is distinct from t.branch and p_branch is not null then
-    select name into v_bname from public.branches where id = p_branch;
-    perform public._notify(p_user, 'branche', 'Nouvelle branche : ' || v_bname,
-                           'Tu fais désormais partie de la branche ' || v_bname || '.', '#/branche/' || p_branch);
-  end if;
+  for v_b in select b.id, b.name from public.branches b
+             where b.id = any(v_new) and not (b.id = any(coalesce(t.branches, '{}'))) order by b.sort_order loop
+    perform public._notify(p_user, 'branche', 'Nouvelle branche : ' || v_b.name,
+                           'Tu fais désormais partie de la branche ' || v_b.name || '.', '#/branche/' || v_b.id);
+  end loop;
   perform public._log('membre.modifie', format('a mis à jour la fiche de %s', t.display_name),
                       '#/casier/' || p_user, 'gerance');
 end $$;
@@ -1173,7 +1234,7 @@ begin
   if e.status not in ('ouverte', 'en_cours') then
     raise exception 'Les inscriptions sont fermées pour cette expédition.';
   end if;
-  if e.restricted and e.branch is distinct from me.branch and me.role <> 'gerance' then
+  if e.restricted and not coalesce(e.branch = any(me.branches), false) and me.role <> 'gerance' then
     raise exception 'Cette expédition est réservée à la branche %.',
       (select name from public.branches where id = e.branch);
   end if;
@@ -1893,7 +1954,7 @@ begin
     'unread', (select count(*) from public.notifications where user_id = p.id and read_at is null),
     'pending', case when p.role = 'gerance' and p.status = 'actif'
                     then (select count(*) from public.profiles where status = 'en_attente') else 0 end,
-    'can_manage_stock', p.status = 'actif' and (p.role = 'gerance' or coalesce(p.branch = 'rayonnement', false)),
+    'can_manage_stock', p.status = 'actif' and (p.role = 'gerance' or 'rayonnement' = any(p.branches)),
     'to_close', case when p.status = 'actif' then
                   (select count(*) from public.expeditions e where e.status = 'terminee'
                      and (p.role = 'gerance' or e.created_by = p.id
@@ -2065,7 +2126,7 @@ begin
     'can_write_chronicle', public.in_branch('vestiges'),
     'joined', exists (select 1 from public.expedition_participants where expedition_id = p_id and user_id = me.id),
     'can_join', coalesce(e.status in ('ouverte', 'en_cours')
-                         and (not e.restricted or e.branch = me.branch or v_ger)
+                         and (not e.restricted or coalesce(e.branch = any(me.branches), false) or v_ger)
                          and (e.max_participants is null or v_count < e.max_participants), false),
     'candidates', case when v_manage then coalesce((
                     select jsonb_agg(public._mini(p.id) order by p.display_name) from public.profiles p
@@ -2178,7 +2239,7 @@ begin
   return coalesce((
     select jsonb_agg(jsonb_build_object(
              'id', p.id, 'display_name', p.display_name, 'username', p.username, 'branch', p.branch,
-             'role', p.role, 'grade', p.grade, 'status', p.status, 'avatar_hue', p.avatar_hue,
+             'branches', p.branches, 'role', p.role, 'grade', p.grade, 'status', p.status, 'avatar_hue', p.avatar_hue,
              'joined_at', p.joined_at, 'last_seen_at', p.last_seen_at, 'bio', left(p.bio, 220),
              'expeditions', (select count(*) from public.expedition_participants ep
                              join public.expeditions e on e.id = ep.expedition_id
@@ -2213,9 +2274,12 @@ begin
   return jsonb_build_object(
     'branch', to_jsonb(b),
     'can_edit', public.is_chef_of(p_branch),
-    'is_member', coalesce(me.branch = p_branch, false),
+    'is_member', coalesce(p_branch = any(me.branches), false),
     'members', coalesce((
       select jsonb_agg(public._mini(p.id) || jsonb_build_object(
+               -- un chef d'une autre branche est simple membre ici
+               'role', case when p.role = 'chef' and p.branch is distinct from p_branch then 'membre' else p.role end,
+               'main', p.branch = p_branch,
                'joined_at', p.joined_at, 'last_seen_at', p.last_seen_at,
                'month', (select count(*) from public.expedition_participants ep
                          join public.expeditions e on e.id = ep.expedition_id
@@ -2224,8 +2288,9 @@ begin
                'total', (select count(*) from public.expedition_participants ep
                          join public.expeditions e on e.id = ep.expedition_id
                          where ep.user_id = p.id and not ep.absent and e.status in ('terminee', 'cloturee')))
-             order by case p.role when 'chef' then 0 when 'gerance' then 1 else 2 end, p.display_name)
-      from public.profiles p where p.branch = p_branch and p.status = 'actif'), '[]'::jsonb),
+             order by case when p.role = 'chef' and p.branch = p_branch then 0 when p.role = 'gerance' then 1 else 2 end,
+                      p.display_name)
+      from public.profiles p where p_branch = any(p.branches) and p.status = 'actif'), '[]'::jsonb),
     'posts', coalesce((
       select jsonb_agg(jsonb_build_object('id', po.id, 'title', po.title, 'body', po.body, 'pinned', po.pinned,
                                           'created_at', po.created_at, 'updated_at', po.updated_at,
@@ -2239,17 +2304,17 @@ begin
       where e.id in (select x.id from public.expeditions x where x.branch = p_branch and x.status <> 'annulee'
                      order by x.created_at desc limit 12)), '[]'::jsonb),
     'stats', jsonb_build_object(
-      'members', (select count(*) from public.profiles where branch = p_branch and status = 'actif'),
+      'members', (select count(*) from public.profiles where p_branch = any(branches) and status = 'actif'),
       'led', (select count(*) from public.expeditions where branch = p_branch and status in ('terminee', 'cloturee')),
       'participations_30', (select count(*) from public.expedition_participants ep
                             join public.expeditions e on e.id = ep.expedition_id
                             join public.profiles p on p.id = ep.user_id
-                            where p.branch = p_branch and not ep.absent and e.status in ('terminee', 'cloturee')
+                            where p_branch = any(p.branches) and not ep.absent and e.status in ('terminee', 'cloturee')
                               and coalesce(e.ended_at, e.created_at) > now() - interval '30 days'),
       'minutes_30', (select coalesce(sum(e.duration_minutes), 0) from public.expedition_participants ep
                      join public.expeditions e on e.id = ep.expedition_id
                      join public.profiles p on p.id = ep.user_id
-                     where p.branch = p_branch and not ep.absent and e.status in ('terminee', 'cloturee')
+                     where p_branch = any(p.branches) and not ep.absent and e.status in ('terminee', 'cloturee')
                        and coalesce(e.ended_at, e.created_at) > now() - interval '30 days'),
       'loot_value', (select coalesce(sum(l.quantity::bigint * r.price), 0) from public.expedition_loot l
                      join public.resources r on r.id = l.resource_id
@@ -2703,11 +2768,11 @@ begin
       from public.resources r where r.active), '[]'::jsonb),
     'branches', coalesce((
       select jsonb_agg(jsonb_build_object('id', b.id, 'name', b.name, 'color', b.color,
-               'members', (select count(*) from public.profiles p where p.branch = b.id and p.status = 'actif'),
+               'members', (select count(*) from public.profiles p where b.id = any(p.branches) and p.status = 'actif'),
                'participations', (select count(*) from public.expedition_participants ep
                                   join public.expeditions e on e.id = ep.expedition_id
                                   join public.profiles p on p.id = ep.user_id
-                                  where p.branch = b.id and not ep.absent and e.status in ('terminee', 'cloturee')
+                                  where b.id = any(p.branches) and not ep.absent and e.status in ('terminee', 'cloturee')
                                     and coalesce(e.ended_at, e.created_at) > now() - interval '90 days'))
              order by b.sort_order)
       from public.branches b), '[]'::jsonb),
@@ -2779,9 +2844,9 @@ create policy "lecture" on public.payroll_lines for select to authenticated
 -- Atlas : Arcanes, Exploration et Gérance ajoutent et modifient les lieux
 create policy "lecture" on public.locations for select to authenticated using (public.is_active());
 create policy "ajout" on public.locations for insert to authenticated
-  with check (public.is_gerance() or coalesce(public.my_branch() in ('arcanes', 'exploration'), false));
+  with check (public.in_branch('arcanes') or public.in_branch('exploration'));
 create policy "modification" on public.locations for update to authenticated
-  using (public.is_gerance() or coalesce(public.my_branch() in ('arcanes', 'exploration'), false))
+  using (public.in_branch('arcanes') or public.in_branch('exploration'))
   with check (true);
 create policy "suppression" on public.locations for delete to authenticated using (public.is_gerance());
 
@@ -2790,7 +2855,7 @@ create policy "lecture" on public.riddles for select to authenticated using (pub
 create policy "ajout" on public.riddles for insert to authenticated with check (public.is_active());
 create policy "modification" on public.riddles for update to authenticated
   using (public.is_active() and (created_by = auth.uid() or public.is_gerance()
-         or coalesce(public.my_branch() = 'arcanes', false)
+         or public.in_branch('arcanes')
          or (expedition_id is not null and public.can_manage_expedition(expedition_id))))
   with check (true);
 create policy "suppression" on public.riddles for delete to authenticated
@@ -2872,7 +2937,8 @@ begin
   end loop;
 end $$;
 
-grant execute on function public.is_active(), public.is_gerance(), public.my_branch(), public.in_branch(text),
+grant execute on function public.is_active(), public.is_gerance(), public.my_branch(), public.my_branches(),
+                          public.in_branch(text),
                           public.is_chef_of(text), public.can_manage_stock(), public.can_manage_expedition(uuid),
                           public.keep_alive(text), public.register(text, text, text, text, text[])
   to anon;

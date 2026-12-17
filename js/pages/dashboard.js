@@ -1,7 +1,7 @@
 // Quartier général : expédition du jour, chiffres clés, expéditions en cours, annonces, journal.
 import {
   html, join, rpc, q, sb, state, bind, money, num, fmtDay, fmtRel, fmtDate, plural, toast, busy, go,
-  openModal, confirmBox, isGerance, hours, esc,
+  openModal, confirmBox, isGerance, inBranch, hours, esc,
 } from '../core.js';
 import { icon, chestArt, resArt } from '../icons.js';
 import {
@@ -17,7 +17,7 @@ function greeting() {
 function dailyBlock(d) {
   const e = d.daily;
   if (!e) {
-    const canAtlas = isGerance() || ['arcanes', 'exploration'].includes(state.me.branch);
+    const canAtlas = inBranch('arcanes') || inBranch('exploration');
     return html`<section class="daily empty-daily" aria-labelledby="daily-t">
       <div class="daily-grid">
         <div style="min-width:0">

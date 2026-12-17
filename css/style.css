@@ -1489,6 +1489,39 @@ details.fold .fold-b { padding: 0 14px 14px; }
 .cand-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px 14px; }
 .cand-head .grow { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
 .wish-tags { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.tag-list { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+/* Branches d'un membre : la principale dans la liste, les autres en cases à cocher */
+.bpick-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.bpick-cap { font-size: 11.5px; font-weight: 600; letter-spacing: .02em; color: var(--ink-3); margin-right: 2px; }
+.bpick-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.bpick {
+  --c: var(--gold);
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 4px 11px 4px 8px;
+  border-radius: 999px;
+  border: 1px dashed var(--line-3);
+  color: var(--ink-3);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  transition: border-color .15s, background .15s, color .15s;
+}
+.bpick input { position: absolute; opacity: 0; pointer-events: none; }
+.bpick svg { width: 13px; height: 13px; flex: none; }
+.bpick .bp-on { display: none; color: var(--c); }
+.bpick:hover { color: var(--ink-2); border-color: color-mix(in srgb, var(--c) 55%, transparent); }
+.bpick:has(input:checked) { border-style: solid; border-color: color-mix(in srgb, var(--c) 55%, transparent); background: color-mix(in srgb, var(--c) 14%, transparent); color: var(--ink); }
+.bpick:has(input:checked) .bp-on { display: block; }
+.bpick:has(input:checked) .bp-off { display: none; }
+.bpick:has(input:focus-visible) { outline: 2px solid var(--gold); outline-offset: 2px; }
+.bpick-field .bpick { min-height: 34px; padding: 6px 13px 6px 10px; font-size: 13px; }
+.roles-table td.bcell { min-width: 200px; }
 .wish-line { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; margin-top: 16px; }
 .pay-summary { position: sticky; top: 84px; }
 .pay-table tr.off td { opacity: .45; }
@@ -1556,7 +1589,7 @@ details.fold .fold-b { padding: 0 14px 14px; }
   .org-branches { grid-template-columns: minmax(0, 1fr); }
   .table.roles-table.stack tr { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
   .table.roles-table.stack td[data-label]::before { content: attr(data-label); display: block; margin-bottom: 4px; }
-  .table.roles-table.stack td[data-label="Grade"], .table.roles-table.stack td.actions { grid-column: 1 / -1; }
+  .table.roles-table.stack td.bcell, .table.roles-table.stack td.actions { grid-column: 1 / -1; }
   .table.roles-table.stack td.actions:has(> [hidden]) { display: none; }
   .table.roles-table .select, .table.roles-table .input { min-width: 0; }
   .table.roles-table .select { padding-left: 10px; padding-right: 28px; background-position: right 9px center; }

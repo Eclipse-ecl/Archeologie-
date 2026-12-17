@@ -1,6 +1,6 @@
 // Casier d'un membre : ses expéditions, son temps, son butin, ses avis, ses salaires et ses médailles.
 import {
-  html, join, rpc, bind, money, num, fmtDate, fmtRel, fmtDuration, plural, hours, dayParts, branchById,
+  html, join, rpc, bind, money, num, fmtDate, fmtRel, fmtDuration, plural, hours, dayParts, branchById, branchesOf,
 } from '../core.js';
 import { icon, resArt, stars, medalArt, lockerArt } from '../icons.js';
 import { avatar, branchChip, roleTag, tierBadge, statusBadge, stat, emptyState, safeColor } from '../ui.js';
@@ -73,7 +73,7 @@ export async function render(ctx) {
         <div class="eyebrow">${d.is_me ? 'Mon casier' : 'Casier'} · @${p.username}</div>
         <h1>${p.display_name}</h1>
         <div class="facts">
-          ${b ? branchChip(p.branch) : html`<span class="badge plain">Sans branche</span>`}
+          ${branchesOf(p).length ? join(branchesOf(p), (id) => branchChip(id)) : html`<span class="badge plain">Sans branche</span>`}
           ${roleTag(p.role)}
           ${p.grade ? html`<span class="badge plain">${p.grade}</span>` : ''}
           ${p.status !== 'actif' ? html`<span class="badge warn">${p.status === 'ancien' ? 'Ancien membre' : p.status === 'suspendu' ? 'Suspendu' : p.status}</span>` : ''}

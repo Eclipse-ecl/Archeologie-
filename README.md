@@ -25,7 +25,7 @@ Dans le dépôt GitHub : Settings → Pages → Build and deployment → Source 
 
 ### 4. Créer le premier compte
 
-Le tout premier compte créé sur le site devient Gérance. Les suivants arrivent en attente et n'ont pas accès au site. À l'inscription, chacun coche une ou plusieurs branches souhaitées. La Gérance les voit sur sa carte dans Gérance → Inscriptions, choisit la branche et le rôle de la personne, puis valide son inscription. Une inscription refusée reste dans la même page : on peut la remettre en attente ou supprimer le compte pour libérer l'identifiant.
+Le tout premier compte créé sur le site devient Gérance. Les suivants arrivent en attente et n'ont pas accès au site. À l'inscription, chacun coche une ou plusieurs branches souhaitées. La Gérance les voit sur sa carte dans Gérance → Inscriptions, choisit la branche principale et le rôle de la personne, coche si besoin d'autres branches, puis valide son inscription. Une inscription refusée reste dans la même page : on peut la remettre en attente ou supprimer le compte pour libérer l'identifiant.
 
 ### 5. Remplir l'Atlas
 
@@ -47,10 +47,12 @@ Si le projet a quand même été mis en pause, il se relance depuis le tableau d
 ### Rôles
 
 - Gérance : voit tout, valide les inscriptions, règle les paramètres, valide la paie.
-- Chef de branche : gère les expéditions de sa branche.
-- Membre : s'inscrit aux expéditions, consulte son casier et la page de sa branche.
+- Chef de branche : gère la page et les expéditions de sa branche principale.
+- Membre : s'inscrit aux expéditions, consulte son casier et la page de ses branches.
 
-L'onglet Gérance → Rôles montre qui est à la Gérance et qui est dans chaque branche, chefs compris. On y change la branche ou le rôle de chacun, on peut ajouter un grade, puis on enregistre tout d'un coup. Le site garde toujours au moins une personne à la Gérance.
+Un membre peut être dans plusieurs branches. Il a une branche principale, celle qu'il dirige s'il est chef, et d'autres branches en plus (« Aussi dans »). Chaque branche lui ouvre sa page et ses expéditions réservées. Avec Rayonnement en plus, il gère aussi l'entrepôt ; avec Arcanes ou Exploration, il complète l'Atlas.
+
+L'onglet Gérance → Rôles montre qui est à la Gérance et qui est dans chaque branche, chefs compris. On y change la branche principale, les autres branches ou le rôle de chacun, on peut ajouter un grade, puis on enregistre tout d'un coup. La fiche d'un membre (Gérance → Membres → Modifier) permet les mêmes changements. Le site garde toujours au moins une personne à la Gérance.
 
 Une page de branche n'est ouverte qu'aux membres de la branche et à la Gérance. Cette règle est appliquée par la base elle-même (Row Level Security), pas seulement par l'affichage.
 

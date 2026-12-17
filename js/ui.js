@@ -2,7 +2,7 @@
 import {
   html, raw, join, attr, state, branchById, money, num, fmtDate, fmtDateTime, fmtRel, fmtDuration, initials,
   TIERS, STATUS, ROLES, RARITY, DANGER, openModal, rpc, q, sb, toast, go, busy, toLocalInput, fromLocalInput,
-  isGerance,
+  isGerance, inBranch, branchesOf,
 } from './core.js';
 import { icon, stars, star } from './icons.js';
 
@@ -40,6 +40,12 @@ export function branchChip(id) {
   const b = branchById(id);
   if (!b) return '';
   return html`<span class="branch-chip" style="--c:${b.color}"><i class="gem"></i>${b.name}</span>`;
+}
+// Toutes les branches d'un membre, la principale en premier
+export function branchTags(p, none = 'Aucune') {
+  const list = branchesOf(p);
+  if (!list.length) return html`<span class="faint small">${none}</span>`;
+  return html`<span class="tag-list">${join(list, (id) => branchTag(id))}</span>`;
 }
 
 export function tierBadge(tier) {
@@ -148,7 +154,7 @@ export function expCard(e, { showJoin = true } = {}) {
       : e.ended_at ? `Rentrée le ${fmtDate(e.ended_at)}` : fmtDate(e.created_at);
   const canJoin = showJoin && !e.joined && (e.status === 'ouverte' || e.status === 'en_cours')
     && !(e.max_participants && e.count >= e.max_participants)
-    && !(e.restricted && e.branch && state.me && e.branch !== state.me.branch && !isGerance());
+    && !(e.restricted && e.branch && state.me && !inBranch(e.branch));
   const full = e.max_participants && e.count >= e.max_participants;
   return html`<article class="exp t-${e.tier}${e.joined ? ' joined' : ''}" data-act="open-exp" data-id="${e.id}" tabindex="0" role="link" aria-label="${e.title}">
     <div class="emb">${icon(e.kind === 'quotidienne' ? 'dice' : e.tier === 'legendaire' ? 'sparkle' : 'compass')}</div>
@@ -349,6 +355,7 @@ export function roleLabel(p) {
   const parts = [];
   if (p.grade) parts.push(p.grade);
   else parts.push(ROLES[p.role] || 'Membre');
-  if (p.branch && branchById(p.branch)) parts.push(branchById(p.branch).name);
+  const names = branchesOf(p).map((id) => branchById(id)?.name).filter(Boolean);
+  if (names.length) parts.push(names.length > 2 ? `${names[0]} +${names.length - 1}` : names.join(' et '));
   return parts.join(' · ');
 }

@@ -36,7 +36,14 @@ export const branchById = (id) => state.branches.find((b) => b.id === id) || nul
 export const wishesOf = (p) => (p && Array.isArray(p.branch_wishes) && p.branch_wishes.length ? p.branch_wishes
   : (p && p.branch_wish ? [p.branch_wish] : []));
 export const isGerance = () => state.me && state.me.role === 'gerance' && state.me.status === 'actif';
-export const inBranch = (id) => isGerance() || (state.me && state.me.branch === id);
+// Toutes les branches d'un membre, la principale en premier.
+export const branchesOf = (p) => {
+  if (!p) return [];
+  const rest = (Array.isArray(p.branches) ? p.branches : []).filter((b) => b && b !== p.branch);
+  return p.branch ? [p.branch, ...rest] : rest;
+};
+export const inBranch = (id) => isGerance() || branchesOf(state.me).includes(id);
+// Un chef dirige sa branche principale ; dans ses autres branches il est membre.
 export const isChefOf = (id) => isGerance() || (state.me && state.me.role === 'chef' && state.me.branch === id);
 
 // ───────────────────────── Gabarits HTML ─────────────────────────

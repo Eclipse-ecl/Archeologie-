@@ -1,7 +1,7 @@
 // Démarrage, coquille (menu, barre du haut), navigation, notifications, temps réel.
 import {
   sb, state, html, raw, join, toast, go, rpc, q, isGerance, inBranch, fmtRel, debounce, modalOpen, friendly,
-  AppError, bind, branchById, wishesOf,
+  AppError, bind, branchById, wishesOf, branchesOf,
 } from './core.js';
 import { icon, defsSprite } from './icons.js';
 import { avatar, openLaunchModal, loading, errorView, roleLabel, safeColor } from './ui.js';
@@ -85,9 +85,10 @@ async function refreshMe() {
   try {
     const me = await rpc('get_me');
     if (!me) return;
-    const before = state.me ? `${state.me.role}|${state.me.branch}|${state.me.status}|${state.me.display_name}|${state.me.avatar_hue}` : '';
+    const sign = (p) => `${p.role}|${branchesOf(p).join(',')}|${p.status}|${p.display_name}|${p.avatar_hue}`;
+    const before = state.me ? sign(state.me) : '';
     applyMe(me);
-    const after = `${state.me.role}|${state.me.branch}|${state.me.status}|${state.me.display_name}|${state.me.avatar_hue}`;
+    const after = sign(state.me);
     if (state.me.status !== 'actif') { stopLive(); showMemberStatus(); return; }
     if (before !== after && document.getElementById('shell')) { mountShell(); route(); return; }
     updateBadges();
@@ -203,7 +204,7 @@ function mountShell() {
         ${join(state.branches, (b) => {
           const ok = inBranch(b.id);
           return html`<a href="#/branche/${b.id}" data-nav="b-${b.id}" class="${ok ? '' : 'locked'}" style="--c:${safeColor(b.color)}"${raw(ok ? '' : ' title="Réservée aux membres de la branche"')}>
-            <i class="gem"></i><span>${b.name}</span>${ok ? (me.branch === b.id ? html`<span class="count soft">la tienne</span>` : '') : icon('lock', 'lock')}</a>`;
+            <i class="gem"></i><span>${b.name}</span>${ok ? (branchesOf(me).includes(b.id) ? html`<span class="count soft">la tienne</span>` : '') : icon('lock', 'lock')}</a>`;
         })}
       </nav>
       ${isGerance() ? html`<div class="nav-label">Direction</div>
