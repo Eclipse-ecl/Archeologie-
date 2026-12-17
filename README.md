@@ -15,7 +15,7 @@ Le script se relance sans risque : il crée ce qui manque et met à jour les fon
 
 ### 2. Couper la confirmation par e-mail
 
-Les comptes se créent avec un identifiant et un mot de passe. L'adresse e-mail est interne (`identifiant@archeologie.section`) et ne reçoit rien, donc Supabase ne doit pas attendre de confirmation :
+Les comptes se créent avec un identifiant et un mot de passe. Un identifiant peut s'écrire avec des espaces et des majuscules : « Reika Gambe » est enregistré comme `reika.gambe`, et la connexion accepte les deux écritures. L'adresse e-mail est interne (`identifiant@archeologie.section`) et ne reçoit rien, donc Supabase ne doit pas attendre de confirmation :
 
 Authentication → Sign In / Providers → décoche « Confirm email » → Save.
 

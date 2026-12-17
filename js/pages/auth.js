@@ -1,5 +1,5 @@
 // Connexion et candidature (création de compte).
-import { sb, html, join, attr, bind, usernameToEmail, friendly, state, q } from '../core.js';
+import { sb, html, join, attr, bind, usernameToEmail, normalizeLogin, friendly, state, q } from '../core.js';
 import { icon } from '../icons.js';
 import { safeColor } from '../ui.js';
 
@@ -24,7 +24,7 @@ function authError(e) {
   }
   if (/rate limit|too many/i.test(m)) return "Trop d'essais d'un coup. Patiente quelques minutes avant de réessayer.";
   if (/invalid format|Unable to validate email|email address.*invalid|is invalid/i.test(m)) {
-    return "Supabase refuse l'adresse interne de ce compte. Vérifie l'identifiant (lettres, chiffres, point, tiret) ou change EMAIL_DOMAIN dans js/config.js.";
+    return "Supabase refuse l'adresse interne de ce compte. Vérifie l'identifiant (lettres, chiffres, espaces, point, tiret) ou change EMAIL_DOMAIN dans js/config.js.";
   }
   return friendly(e);
 }
@@ -67,8 +67,8 @@ export async function renderAuth(container, { onLoggedIn }) {
     <div class="form-error" role="alert"></div>
     <div class="form-row">
       <div class="field"><label for="s-user">Identifiant</label>
-        <input class="input" id="s-user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" minlength="3" maxlength="24" required placeholder="ex. kaito.s">
-        <span class="hint">Pour te connecter. 3 à 24 caractères : lettres, chiffres, . _ -</span></div>
+        <input class="input" id="s-user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" minlength="3" maxlength="24" required placeholder="ex. Kaito Fujiwara">
+        <span class="hint">Pour te connecter. 3 à 24 caractères, espaces et majuscules acceptés.</span></div>
       <div class="field"><label for="s-name">Nom affiché</label>
         <input class="input" id="s-name" name="display_name" maxlength="40" required placeholder="Nom de ton personnage">
         <span class="hint">Celui que verront les autres membres.</span></div>
@@ -109,8 +109,8 @@ export async function renderAuth(container, { onLoggedIn }) {
         await onLoggedIn();
       }),
       'form:signup': (f, d) => submit(f, async () => {
-        const user = String(d.username || '').toLowerCase();
-        if (!/^[a-z0-9._-]{3,24}$/.test(user)) throw new Error("L'identifiant doit faire 3 à 24 caractères : lettres sans accent, chiffres, point, tiret ou tiret bas.");
+        const user = normalizeLogin(d.username);
+        if (!/^[a-z0-9._-]{3,24}$/.test(user) || /^\.|\.$|\.\./.test(user)) throw new Error("L'identifiant doit faire 3 à 24 caractères : lettres, chiffres, espaces, point, tiret ou tiret bas.");
         if (!d.display_name || d.display_name.length < 2) throw new Error('Indique le nom à afficher.');
         if (!d.password || d.password.length < 6) throw new Error('Le mot de passe doit faire au moins 6 caractères.');
         if (d.password !== d.password2) throw new Error('Les deux mots de passe ne sont pas identiques.');

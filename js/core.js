@@ -375,4 +375,8 @@ export const go = (hash) => {
   else location.hash = hash;
 };
 
-export const usernameToEmail = (u) => `${String(u || '').trim().toLowerCase()}@${CONFIG.domain}`;
+// Identifiant tapé → identifiant enregistré : « Reika Gambe » devient « reika.gambe »
+// (accents retirés, espaces remplacés par un point, minuscules)
+export const normalizeLogin = (u) => String(u || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  .trim().toLowerCase().replace(/\s+/g, '.').replace(/[^a-z0-9._-]/g, '');
+export const usernameToEmail = (u) => `${normalizeLogin(u)}@${CONFIG.domain}`;
