@@ -399,6 +399,11 @@ update public.activity_log
        link = '#/gerance/inscriptions'
  where action = 'membre.refuse' and summary like 'a refusé la candidature de %';
 
+-- Les comptes du site n'attendent plus de confirmation par e-mail : ceux qui sont restés bloqués
+-- (créés quand « Confirm email » était activé dans Supabase) deviennent utilisables.
+update auth.users set email_confirmed_at = now()
+ where email_confirmed_at is null and raw_user_meta_data ? 'username';
+
 -- ═════════════════════════════ OUTILS ═════════════════════════════════════
 
 create or replace function public.is_active() returns boolean
@@ -926,6 +931,60 @@ begin
   delete from auth.users where id = p_user;
   perform public._log('membre.supprime', format('a supprimé le compte de %s', v_name),
                       '#/gerance/membres', 'gerance');
+end $$;
+
+-- Inscription depuis le site. Le compte est créé déjà confirmé : Supabase n'envoie aucun e-mail,
+-- donc ni le réglage « Confirm email » ni la limite de 2 e-mails par heure ne bloquent les inscriptions.
+-- Le déclencheur on_auth_user_created crée ensuite la fiche du membre, en attente de validation.
+create or replace function public.register(p_email text, p_display_name text, p_password text,
+                                           p_branch_wish text default null)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare
+  v_email text := lower(btrim(coalesce(p_email, '')));
+  v_user  text := split_part(lower(btrim(coalesce(p_email, ''))), '@', 1);
+  v_name  text := left(btrim(coalesce(p_display_name, '')), 40);
+  v_wish  text := nullif(btrim(coalesce(p_branch_wish, '')), '');
+  v_id    uuid := gen_random_uuid();
+begin
+  if v_email !~ '^[a-z0-9._-]{3,24}@[a-z0-9-]+(\.[a-z0-9-]+)+$' or v_user ~ '(^\.|\.$|\.\.)' then
+    raise exception 'L''identifiant doit faire 3 à 24 caractères : lettres, chiffres, espaces, point, tiret ou tiret bas.';
+  end if;
+  if char_length(v_name) < 2 then raise exception 'Indique le nom à afficher.'; end if;
+  if char_length(coalesce(p_password, '')) < 6 then
+    raise exception 'Le mot de passe doit faire au moins 6 caractères.';
+  end if;
+  if octet_length(p_password) > 72 then raise exception 'Le mot de passe est trop long (72 caractères au plus).'; end if;
+  if v_wish is not null and not exists (select 1 from public.branches where id = v_wish) then v_wish := null; end if;
+  if exists (select 1 from auth.users where lower(email) = v_email)
+     or exists (select 1 from public.profiles where username = v_user) then
+    raise exception 'Cet identifiant est déjà pris.';
+  end if;
+  -- Garde-fous contre les robots, assez larges pour que toute la section s'inscrive le même soir.
+  if (select count(*) from auth.users where created_at > now() - interval '10 minutes') >= 50 then
+    raise exception 'Beaucoup d''inscriptions en même temps : réessaie dans quelques minutes.';
+  end if;
+  if (select count(*) from public.profiles where status = 'en_attente') >= 200 then
+    raise exception 'Trop d''inscriptions attendent déjà leur validation. Réessaie quand la Gérance les aura traitées.';
+  end if;
+
+  begin
+    insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
+                            raw_app_meta_data, raw_user_meta_data, created_at, updated_at,
+                            confirmation_token, recovery_token, email_change_token_new, email_change)
+    values ('00000000-0000-0000-0000-000000000000', v_id, 'authenticated', 'authenticated', v_email,
+            extensions.crypt(p_password, extensions.gen_salt('bf', 10)), now(),
+            '{"provider": "email", "providers": ["email"]}'::jsonb,
+            jsonb_build_object('username', v_user, 'display_name', v_name, 'branch_wish', v_wish),
+            now(), now(), '', '', '', '');
+    insert into auth.identities (provider_id, user_id, identity_data, provider, last_sign_in_at,
+                                 created_at, updated_at)
+    values (v_id::text, v_id,
+            jsonb_build_object('sub', v_id::text, 'email', v_email, 'email_verified', true, 'phone_verified', false),
+            'email', null, now(), now());
+  exception when unique_violation then
+    raise exception 'Cet identifiant est déjà pris.';
+  end;
+  return jsonb_build_object('id', v_id, 'email', v_email);
 end $$;
 
 -- ═════════════════════════════ ACTIONS : EXPÉDITIONS ══════════════════════
@@ -2802,7 +2861,7 @@ end $$;
 
 grant execute on function public.is_active(), public.is_gerance(), public.my_branch(), public.in_branch(text),
                           public.is_chef_of(text), public.can_manage_stock(), public.can_manage_expedition(uuid),
-                          public.keep_alive(text)
+                          public.keep_alive(text), public.register(text, text, text, text)
   to anon;
 
 -- ═════════════════════════════ TEMPS RÉEL ═════════════════════════════════

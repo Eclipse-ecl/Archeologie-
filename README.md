@@ -13,13 +13,11 @@ Le site est un ensemble de fichiers statiques hébergés sur GitHub Pages. Les d
 
 Le script se relance sans risque : il crée ce qui manque et met à jour les fonctions, sans toucher aux données.
 
-### 2. Couper la confirmation par e-mail
+### 2. Les comptes
 
-Les comptes se créent avec un identifiant et un mot de passe. Un identifiant peut s'écrire avec des espaces et des majuscules : « Reika Gambe » est enregistré comme `reika.gambe`, et la connexion accepte les deux écritures. L'adresse e-mail est interne (`identifiant@archeologie.section`) et ne reçoit rien, donc Supabase ne doit pas attendre de confirmation :
+Les comptes se créent avec un identifiant et un mot de passe. Un identifiant peut s'écrire avec des espaces et des majuscules : « Reika Gambe » est enregistré comme `reika.gambe`, et la connexion accepte les deux écritures. L'adresse e-mail est interne (`identifiant@archeologie.section`) et ne reçoit rien.
 
-Authentication → Sign In / Providers → décoche « Confirm email » → Save.
-
-Sur certaines versions du tableau de bord, l'option se trouve dans le panneau Email de cette même page.
+L'inscription passe par la fonction SQL `register`, qui crée le compte déjà confirmé. Supabase n'envoie donc aucun e-mail : le réglage « Confirm email » n'a pas d'effet sur le site, et la limite de 2 e-mails par heure du service d'e-mail gratuit ne bloque pas les inscriptions. Relancer le script débloque aussi les comptes créés quand l'inscription passait encore par les e-mails.
 
 ### 3. Mettre le site en ligne
 

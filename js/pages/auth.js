@@ -15,7 +15,10 @@ function authError(e) {
   if (/already registered|already exists|User already/i.test(m)) return 'Cet identifiant est déjà pris.';
   if (/Invalid login credentials/i.test(m)) return 'Identifiant ou mot de passe incorrect.';
   if (/Email not confirmed/i.test(m)) {
-    return "La confirmation par e-mail est encore activée dans Supabase. La Gérance doit la couper : Authentication → Sign In / Providers → Email → décocher « Confirm email ».";
+    return "Ce compte attend encore une confirmation par e-mail dans Supabase. La Gérance doit relancer le script d'installation : il débloque les comptes de la section.";
+  }
+  if ((e && e.code === 'PGRST202') || /Could not find the function public\.register/i.test(m)) {
+    return "La base n'est pas à jour : la Gérance doit relancer le script d'installation dans Supabase (SQL Editor, puis Run).";
   }
   if (/Password should be at least|password.*characters/i.test(m)) return 'Le mot de passe doit faire au moins 6 caractères.';
   if (/weak|pwned|leaked/i.test(m)) return 'Mot de passe trop faible : choisis-en un plus long, avec des chiffres.';
@@ -112,15 +115,14 @@ export async function renderAuth(container, { onLoggedIn }) {
         if (!d.display_name || d.display_name.length < 2) throw new Error('Indique le nom à afficher.');
         if (!d.password || d.password.length < 6) throw new Error('Le mot de passe doit faire au moins 6 caractères.');
         if (d.password !== d.password2) throw new Error('Les deux mots de passe ne sont pas identiques.');
-        const { data, error } = await sb.auth.signUp({
-          email: usernameToEmail(user),
-          password: d.password,
-          options: { data: { username: user, display_name: d.display_name, branch_wish: d.branch_wish || null } },
+        // Le compte est créé par la base, déjà confirmé : Supabase n'envoie aucun e-mail.
+        const email = usernameToEmail(user);
+        const { error: regError } = await sb.rpc('register', {
+          p_email: email, p_display_name: d.display_name.trim(), p_password: d.password, p_branch_wish: d.branch_wish || null,
         });
+        if (regError) throw regError;
+        const { error } = await sb.auth.signInWithPassword({ email, password: d.password });
         if (error) throw error;
-        if (!data.session) {
-          throw new Error("Le compte est créé, mais Supabase attend une confirmation par e-mail (qui n'arrivera jamais). La Gérance doit couper « Confirm email » dans Authentication → Sign In / Providers → Email, puis tu pourras te connecter.");
-        }
         await onLoggedIn();
       }),
     });
