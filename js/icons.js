@@ -1,0 +1,267 @@
+// Icônes au trait (24×24) et illustrations (ressources, coffre, médailles).
+import { raw } from './core.js';
+
+const P = {
+  camp: '<path d="M2.5 20.5h19"/><path d="M12 3.5 3.8 20.5"/><path d="M12 3.5l8.2 17"/><path d="M8.8 20.5 12 13.5l3.2 7"/>',
+  compass: '<circle cx="12" cy="12" r="8.75"/><path d="m15.6 8.4-2.2 5-5 2.2 2.2-5z"/>',
+  locker: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M5 12h14M10 7.5h4M10 16.5h4"/>',
+  users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.3-6 6.5-6s5.9 2.4 6.5 6"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18.4 14.6c1.7.9 2.8 2.9 3.1 5.4"/>',
+  crate: '<path d="M3.5 7.5 12 3l8.5 4.5v9L12 21l-8.5-4.5z"/><path d="M3.5 7.5 12 12l8.5-4.5M12 12v9"/><path d="m7.7 5.3 8.5 4.5"/>',
+  coins: '<ellipse cx="12" cy="6" rx="7" ry="2.8"/><path d="M5 6v6c0 1.6 3.1 2.8 7 2.8s7-1.2 7-2.8V6"/><path d="M5 12v6c0 1.6 3.1 2.8 7 2.8s7-1.2 7-2.8v-6"/>',
+  map: '<path d="M9 4 3.5 6v14L9 18l6 2 5.5-2V4L15 6z"/><path d="M9 4v14M15 6v14"/>',
+  key: '<circle cx="7.5" cy="15.5" r="4"/><path d="m10.5 12.5 9-9M16 7l2.5 2.5M13.5 9.5l2 2"/>',
+  book: '<path d="M12 6.5C10.3 5 7.9 4.5 3.5 4.5v14c4.4 0 6.8.5 8.5 2 1.7-1.5 4.1-2 8.5-2v-14c-4.4 0-6.8.5-8.5 2z"/><path d="M12 6.5v14"/>',
+  chart: '<path d="M3 20.5h18"/><rect x="5" y="11" width="3" height="7" rx="1"/><rect x="10.5" y="5.5" width="3" height="12.5" rx="1"/><rect x="16" y="13.5" width="3" height="4.5" rx="1"/>',
+  crown: '<path d="M3.5 8 7.5 12l4.5-7 4.5 7 4-4-1.8 10.5H5.3z"/><path d="M5.5 21h13"/>',
+  bell: '<path d="M6 16.5V11a6 6 0 1 1 12 0v5.5l1.5 2h-15z"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  minus: '<path d="M5 12h14"/>',
+  search: '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>',
+  menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+  x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+  'chev-r': '<path d="m9.5 5.5 6.5 6.5-6.5 6.5"/>',
+  'chev-l': '<path d="M14.5 5.5 8 12l6.5 6.5"/>',
+  'chev-d': '<path d="m5.5 9.5 6.5 6.5 6.5-6.5"/>',
+  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  pin: '<path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 1 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/>',
+  calendar: '<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 9.5h17M8 3v4M16 3v4"/>',
+  lock: '<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/><path d="M12 14.5v2"/>',
+  unlock: '<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 7.7-1.5"/>',
+  logout: '<path d="M15 4.5h3a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-3"/><path d="M10.5 16.5 6 12l4.5-4.5M6 12h10"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c.8-4 3.8-6.5 7.5-6.5s6.7 2.5 7.5 6.5"/>',
+  'user-plus': '<circle cx="10" cy="8" r="3.8"/><path d="M3 20c.7-3.7 3.5-6 7-6 1.6 0 3 .5 4.2 1.3M18.5 14v6M15.5 17h6"/>',
+  sliders: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>',
+  edit: '<path d="M4.5 19.5h4l10-10a2.8 2.8 0 0 0-4-4l-10 10z"/><path d="m13.5 6.5 4 4"/>',
+  trash: '<path d="M4.5 7h15M10 11v6M14 11v6"/><path d="M6 7l1 12.5A1.5 1.5 0 0 0 8.5 21h7a1.5 1.5 0 0 0 1.5-1.5L18 7"/><path d="M9 7V4.5h6V7"/>',
+  eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
+  refresh: '<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4.5v4h-4"/>',
+  dice: '<rect x="4" y="4" width="16" height="16" rx="3.5"/><circle cx="8.6" cy="8.6" r="1.2" fill="currentColor" stroke="none"/><circle cx="15.4" cy="15.4" r="1.2" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="15.4" cy="8.6" r="1.2" fill="currentColor" stroke="none"/><circle cx="8.6" cy="15.4" r="1.2" fill="currentColor" stroke="none"/>',
+  chest: '<path d="M3.5 10.5h17v8A1.5 1.5 0 0 1 19 20H5a1.5 1.5 0 0 1-1.5-1.5z"/><path d="M3.5 10.5V9a5 5 0 0 1 5-5h7a5 5 0 0 1 5 5v1.5"/><rect x="10" y="9" width="4" height="4.5" rx="1"/><path d="M8.5 4.3v6.2M15.5 4.3v6.2"/>',
+  sparkle: '<path d="M12 3.5c.6 4.2 2.3 5.9 6.5 6.5-4.2.6-5.9 2.3-6.5 6.5-.6-4.2-2.3-5.9-6.5-6.5 4.2-.6 5.9-2.3 6.5-6.5z"/><path d="M18.5 15.5c.3 1.8 1 2.6 2.8 2.8-1.8.3-2.6 1-2.8 2.8-.3-1.8-1-2.6-2.8-2.8 1.8-.3 2.6-1 2.8-2.8z"/>',
+  flag: '<path d="M5 21V4M5 4.5h11.5l-2 4 2 4H5"/>',
+  'arrow-up': '<path d="M12 19V5M6 11l6-6 6 6"/>',
+  'arrow-down': '<path d="M12 5v14M6 13l6 6 6-6"/>',
+  'arrow-r': '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  alert: '<path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4.5M12 17.2v.3"/>',
+  info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8v.3"/>',
+  feather: '<path d="M20 4c-7 0-12 4.5-13 12.5L5 20"/><path d="M20 4c0 7-4.5 12-12.5 13"/><path d="M8.5 15.5 14 10"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5V5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/>',
+  glyph: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><path d="M12 8.6l2.6 3.4-2.6 3.4-2.6-3.4z"/>',
+  binoculars: '<circle cx="6.5" cy="15.5" r="3.6"/><circle cx="17.5" cy="15.5" r="3.6"/><path d="M10.1 15.5h3.8M4.2 12.6 6.4 5h3.3l.6 7.4M19.8 12.6 17.6 5h-3.3l-.6 7.4"/>',
+  mountain: '<path d="M2.5 19.5 9 8l3.5 6 2.5-4 6.5 9.5z"/><path d="M7.4 10.8 9 12.2l1.7-1.4"/>',
+  scroll: '<path d="M8 3.5h10.5a2 2 0 0 1 2 2V7h-4.5"/><path d="M16 5.5v13a2 2 0 0 1-2 2H6a2.5 2.5 0 0 1 0-5h7.5"/><path d="M8 3.5a2 2 0 0 0-2 2v10"/><path d="M9.5 9h4M9.5 12.5h4"/>',
+  question: '<circle cx="12" cy="12" r="8.5"/><path d="M9.5 9.5a2.6 2.6 0 0 1 5 .9c0 1.7-2.5 2.2-2.5 3.6M12 17v.3"/>',
+  hourglass: '<path d="M6.5 3.5h11M6.5 20.5h11M7.5 3.5c0 4 4.5 5.5 4.5 8.5s-4.5 4.5-4.5 8.5M16.5 3.5c0 4-4.5 5.5-4.5 8.5s4.5 4.5 4.5 8.5"/>',
+  trophy: '<path d="M8 4.5h8v5a4 4 0 0 1-8 0z"/><path d="M8 6.5H4.5a3 3 0 0 0 3.6 4.2M16 6.5h3.5a3 3 0 0 1-3.6 4.2M12 13.5V17M8.5 20.5h7M9.6 20.5l.4-3.5h4l.4 3.5"/>',
+  shield: '<path d="M12 3.5 5 6v5.5c0 4.5 3 7.7 7 9 4-1.3 7-4.5 7-9V6z"/>',
+  receipt: '<path d="M6 3.5h12v17l-2.5-1.5-2 1.5-1.5-1.5-1.5 1.5-2-1.5L6 20.5z"/><path d="M9 8h6M9 11.5h6M9 15h3.5"/>',
+  tag: '<path d="M3.5 12.2V4.5a1 1 0 0 1 1-1h7.7l8.3 8.3a1.4 1.4 0 0 1 0 2l-6.7 6.7a1.4 1.4 0 0 1-2 0z"/><circle cx="8" cy="8" r="1.4"/>',
+  wallet: '<path d="M4 7.5h15a1.5 1.5 0 0 1 1.5 1.5v9.5A1.5 1.5 0 0 1 19 20H5.5A2 2 0 0 1 3.5 18V6a2 2 0 0 1 2-2H16"/><path d="M16.5 13.75h.5"/>',
+  globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.3 2.4 3.5 5.2 3.5 8.5s-1.2 6.1-3.5 8.5c-2.3-2.4-3.5-5.2-3.5-8.5S9.7 5.9 12 3.5z"/>',
+  inbox: '<path d="M3.5 13.5 6 5h12l2.5 8.5v5A1.5 1.5 0 0 1 19 20H5a1.5 1.5 0 0 1-1.5-1.5z"/><path d="M3.5 13.5h5l1 2h5l1-2h5"/>',
+  megaphone: '<path d="M3.5 10v4h3l9 5V5l-9 5z"/><path d="M18.5 9a3.5 3.5 0 0 1 0 6M7 14l1.5 5.5"/>',
+  activity: '<path d="M3 12h4l2.5-6 5 12 2.5-6h4"/>',
+  copy: '<rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5V6A1.5 1.5 0 0 0 14 4.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5"/>',
+  pinned: '<path d="M9 3.5h6l-1 5 3.5 3.5h-11L10 8.5z"/><path d="M12 12v8.5"/>',
+  swap: '<path d="M4 8h14l-3.5-3.5M20 16H6l3.5 3.5"/>',
+  play: '<path d="M7.5 4.8v14.4L19 12z"/>',
+  back: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
+  archive: '<rect x="3.5" y="4" width="17" height="4.5" rx="1"/><path d="M5 8.5v10A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5v-10M10 12.5h4"/>',
+  ban: '<circle cx="12" cy="12" r="8.5"/><path d="m6 6 12 12"/>',
+  link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+  gem: '<path d="M6.5 4h11l3.5 5-9 11L3 9z"/><path d="M3 9h18M9.5 4 8 9l4 11 4-11-1.5-5"/>',
+  list: '<path d="M8.5 6.5h12M8.5 12h12M8.5 17.5h12M4 6.5h.5M4 12h.5M4 17.5h.5"/>',
+  flame: '<path d="M12 21c-3.9 0-6.5-2.6-6.5-6.2 0-3.4 2.4-5.3 3.6-8 .6 1.6 1.6 2.7 2.7 3.2C11.5 7 12.6 4.6 14.8 3c-.2 2.6.6 4.4 2 6.2 1.3 1.6 2.2 3.4 2.2 5.6 0 3.6-3.1 6.2-7 6.2z"/>',
+  target: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r=".9" fill="currentColor"/>',
+  column: '<path d="M5 20.5h14M6.5 17.5h11M7.5 6.5h9M6 3.5h12l-1.5 3h-9z"/><path d="M8.7 6.5v11M12 6.5v11M15.3 6.5v11"/>',
+  download: '<path d="M12 4v11M7 10.5l5 5 5-5M4.5 19.5h15"/>',
+  pulse: '<path d="M3 12h4l2.5-6 5 12 2.5-6h4"/>',
+  scale: '<path d="M12 4v16M7.5 20.5h9M5 7.5h14M5 7.5 2.5 13a2.8 2.8 0 0 0 5 0zM19 7.5 16.5 13a2.8 2.8 0 0 0 5 0z"/>',
+  quill: '<path d="M20 4c-7 0-12 4.5-13 12.5L5 20"/><path d="M20 4c0 7-4.5 12-12.5 13"/><path d="M8.5 15.5 14 10"/>',
+  dot: '<circle cx="12" cy="12" r="3" fill="currentColor"/>',
+};
+
+const STAR = '<path d="m12 3.2 2.65 5.4 5.95.86-4.3 4.2 1.02 5.92L12 16.8l-5.32 2.8 1.02-5.93-4.3-4.19 5.95-.87z"/>';
+
+export function icon(name, cls = 'ico') {
+  const body = P[name] || P.dot;
+  return raw(`<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${body}</svg>`);
+}
+
+export function star(on = true) {
+  return raw(`<svg class="${on ? '' : 'off'}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${STAR}</svg>`);
+}
+
+export function stars(n, cls = '') {
+  const v = Math.max(0, Math.min(5, Math.round(Number(n) || 0)));
+  let s = '';
+  for (let i = 1; i <= 5; i++) s += String(star(i <= v));
+  return raw(`<span class="stars ${cls}" role="img" aria-label="${v} sur 5">${s}</span>`);
+}
+
+export const BRANCH_ICON = { arcanes: 'glyph', vestiges: 'feather', rayonnement: 'sun', exploration: 'binoculars' };
+export const branchIcon = (id, cls = 'ico') => icon(BRANCH_ICON[id] || 'gem', cls);
+
+// Grand emblème de branche, cerclé
+export function branchEmblem(id) {
+  const body = P[BRANCH_ICON[id] || 'gem'];
+  return raw(`<svg class="emblem" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <circle cx="32" cy="32" r="30" stroke-width="1"/><circle cx="32" cy="32" r="25" stroke-width=".6" stroke-dasharray="1.5 3"/>
+    <g transform="translate(14 14) scale(1.5)" stroke-width="1.1">${body}</g></svg>`);
+}
+
+// ───────────────────────── Dégradés partagés ─────────────────────────
+// Un seul <svg> de définitions, inséré une fois dans la page (jamais en display:none).
+export function defsSprite() {
+  return raw(`<svg width="0" height="0" style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true" focusable="false">
+  <defs>
+    <linearGradient id="ra-ch" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#d4ecff"/><stop offset=".45" stop-color="#6fb0ff"/><stop offset="1" stop-color="#4b3fd6"/></linearGradient>
+    <linearGradient id="ra-ch2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#eef7ff"/><stop offset="1" stop-color="#9fcbff"/></linearGradient>
+    <radialGradient id="ra-glow" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#8fc4ff" stop-opacity=".7"/><stop offset="1" stop-color="#8fc4ff" stop-opacity="0"/></radialGradient>
+    <linearGradient id="ra-fe" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8a8580"/><stop offset=".6" stop-color="#55504b"/><stop offset="1" stop-color="#36322e"/></linearGradient>
+    <linearGradient id="ra-ti" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f1f6fb"/><stop offset=".5" stop-color="#a9bccd"/><stop offset="1" stop-color="#5f7387"/></linearGradient>
+    <linearGradient id="ra-or" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff0b8"/><stop offset=".45" stop-color="#f0c35a"/><stop offset="1" stop-color="#b07a1f"/></linearGradient>
+    <linearGradient id="ra-co" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4a4541"/><stop offset="1" stop-color="#151311"/></linearGradient>
+    <linearGradient id="ra-re" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffd27a"/><stop offset=".55" stop-color="#e08a1e"/><stop offset="1" stop-color="#9a4a0b"/></linearGradient>
+    <linearGradient id="ra-bo" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b07a4a"/><stop offset="1" stop-color="#6e4526"/></linearGradient>
+    <linearGradient id="ra-bo2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f0d2a4"/><stop offset="1" stop-color="#c99a62"/></linearGradient>
+    <linearGradient id="ra-ge" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a77a48"/><stop offset="1" stop-color="#6b4a2b"/></linearGradient>
+    <linearGradient id="ch-wood" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8a5a33"/><stop offset="1" stop-color="#4e301b"/></linearGradient>
+    <linearGradient id="ch-wood2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9c6a3e"/><stop offset="1" stop-color="#5d3920"/></linearGradient>
+    <linearGradient id="ch-gold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe7a3"/><stop offset=".5" stop-color="#e2bd6b"/><stop offset="1" stop-color="#9a7230"/></linearGradient>
+    <radialGradient id="ch-shine" cx=".5" cy=".6" r=".6"><stop offset="0" stop-color="#ffe9a8" stop-opacity=".95"/><stop offset="1" stop-color="#ffe9a8" stop-opacity="0"/></radialGradient>
+    <linearGradient id="md-gold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff0c0"/><stop offset=".5" stop-color="#e2bd6b"/><stop offset="1" stop-color="#a8792f"/></linearGradient>
+    <linearGradient id="md-rib" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8b2a3f"/><stop offset="1" stop-color="#5a1726"/></linearGradient>
+    <linearGradient id="lk-metal" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4a3f35"/><stop offset="1" stop-color="#241d17"/></linearGradient>
+  </defs></svg>`);
+}
+
+// ───────────────────────── Ressources ─────────────────────────
+const RES = {
+  chakra: `<ellipse cx="24" cy="25" rx="20" ry="16" fill="url(#ra-glow)"/>
+    <ellipse cx="24" cy="39" rx="15" ry="3.2" fill="#000" opacity=".3"/>
+    <path d="M7 33.5 13.5 21h21L41 33.5z" fill="url(#ra-ch)"/>
+    <path d="M13.5 21h21l-3.2-5.2H16.7z" fill="url(#ra-ch2)"/>
+    <path d="M7 33.5h34l-1.6 3H8.6z" fill="#3a2fb0"/>
+    <path d="M19.5 27.6c1.4-2.8 6-3 7.4-.3 1.2 2.4-1.3 4.6-3.8 3.4-1.7-.8-1.5-2.9 0-3.1" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" opacity=".9"/>
+    <path d="M15.4 20.4 17 17.2" stroke="#fff" stroke-width="1.2" stroke-linecap="round" opacity=".8"/>
+    <circle cx="36" cy="12" r="1.4" fill="#cfe6ff"/><circle cx="11" cy="15" r="1" fill="#cfe6ff" opacity=".8"/>`,
+  fer: `<ellipse cx="24" cy="39.5" rx="15" ry="3" fill="#000" opacity=".3"/>
+    <path d="M9 30.5 12.5 17 22 10.5 33.5 13l5.5 10.5-3 11.5-15 3.5z" fill="url(#ra-fe)"/>
+    <path d="M22 10.5 33.5 13l-7.5 7-11-1.5z" fill="#9d9690" opacity=".55"/>
+    <path d="M26 20l13 3.5M15 18.5l-6 12M26 20l-5 18" stroke="#2a2623" stroke-width="1" opacity=".55"/>
+    <circle cx="19" cy="26" r="2.2" fill="#b4542b"/><circle cx="30" cy="28.5" r="1.7" fill="#c8643a"/>
+    <circle cx="24" cy="32.5" r="1.3" fill="#a34a25"/><circle cx="31.5" cy="19.5" r="1.2" fill="#c8643a"/>
+    <circle cx="15" cy="23" r="1" fill="#d4774a"/>`,
+  titane: `<ellipse cx="24" cy="40" rx="14" ry="3" fill="#000" opacity=".3"/>
+    <path d="M16 38 11 22l7-12 5 14z" fill="url(#ra-ti)"/>
+    <path d="M23 24 18 10l9-4 5 16z" fill="#dfe8f1"/>
+    <path d="M23 24 32 22l6 9-6 7H16z" fill="url(#ra-ti)"/>
+    <path d="M27 6l5 16 6 9" fill="none" stroke="#6b7f93" stroke-width="1"/>
+    <path d="M18 10l5 14 9-2" fill="none" stroke="#ffffff" stroke-width="1" opacity=".7"/>
+    <path d="M13.5 22.5 18 12" stroke="#fff" stroke-width="1.3" stroke-linecap="round" opacity=".85"/>`,
+  or: `<ellipse cx="24" cy="38.5" rx="15" ry="3.2" fill="#000" opacity=".3"/>
+    <path d="M10 28.5c-1.5-6 2.5-11.5 8-13 2-3.5 7.5-4.5 11-2 5.5.5 9 5.5 8 11 2 4-1 9.5-6 10-4 3-11 3-15 .5-3.5.2-6-3-6-6.5z" fill="url(#ra-or)"/>
+    <path d="M17 18.5c2-2.5 6-3.5 9-2.3" fill="none" stroke="#fffbe6" stroke-width="2" stroke-linecap="round" opacity=".9"/>
+    <circle cx="30" cy="22" r="1.6" fill="#fff6d0"/>
+    <path d="M14 30c3 2 7 2.5 10 1.5M27 31.5c2.5-.5 5-2 6-4.5" fill="none" stroke="#9a6a17" stroke-width="1.2" stroke-linecap="round" opacity=".55"/>
+    <path d="M37 9.5l1 2.5 2.5 1-2.5 1-1 2.5-1-2.5-2.5-1 2.5-1z" fill="#fff3c4"/>`,
+  charbon: `<ellipse cx="24" cy="39.5" rx="16" ry="3" fill="#000" opacity=".35"/>
+    <path d="M6 33l3-9 8-4 7 3 1 10-9 4z" fill="url(#ra-co)"/>
+    <path d="M22 26l5-10 9-2 6 7-2 10-11 4z" fill="url(#ra-co)"/>
+    <path d="M27 16l9-2 6 7-8 1z" fill="#57514b" opacity=".8"/>
+    <path d="M9 24l8-4 7 3-8 2z" fill="#57514b" opacity=".8"/>
+    <path d="M30 27.5c1.5-1 3-.5 3.5 1M14 30c1-1 2.6-.8 3.2.4" fill="none" stroke="#ff8a3d" stroke-width="1.6" stroke-linecap="round"/>
+    <circle cx="33" cy="22" r="1" fill="#ffb067"/>`,
+  resine: `<ellipse cx="24" cy="40.5" rx="11" ry="2.6" fill="#000" opacity=".3"/>
+    <path d="M24 5c4.5 7 12 14.5 12 22.5a12 12 0 0 1-24 0C12 19.5 19.5 12 24 5z" fill="url(#ra-re)"/>
+    <path d="M24 5c4.5 7 12 14.5 12 22.5a12 12 0 0 1-6.5 10.7C33 34 33 25 24 5z" fill="#8a3f08" opacity=".35"/>
+    <path d="M18 23c.5-3.5 2.5-7 4.5-9.5" fill="none" stroke="#fff3d1" stroke-width="2.2" stroke-linecap="round" opacity=".85"/>
+    <circle cx="19" cy="30" r="1.6" fill="#ffe7b0" opacity=".85"/>
+    <path d="M27 31c-1 1.8-2.6 2.8-4.5 3" fill="none" stroke="#5c2a05" stroke-width="1" stroke-linecap="round" opacity=".5"/>`,
+  bois: `<ellipse cx="24" cy="40" rx="17" ry="3" fill="#000" opacity=".3"/>
+    <path d="M6 33.5 30 24l4 8.5-24 9.5z" fill="url(#ra-bo)"/>
+    <ellipse cx="32" cy="28.2" rx="4.6" ry="4.6" transform="rotate(-22 32 28.2)" fill="url(#ra-bo2)" stroke="#8a5a33" stroke-width="1"/>
+    <circle cx="32" cy="28.2" r="2.4" fill="none" stroke="#a8743f" stroke-width=".9"/>
+    <path d="M10 22 34 12.5l4 8.5-24 9.5z" fill="url(#ra-bo)"/>
+    <ellipse cx="36" cy="16.7" rx="4.6" ry="4.6" transform="rotate(-22 36 16.7)" fill="url(#ra-bo2)" stroke="#8a5a33" stroke-width="1"/>
+    <circle cx="36" cy="16.7" r="2.4" fill="none" stroke="#a8743f" stroke-width=".9"/>
+    <path d="M14 26.5l14-5.5M10 37l12-4.7" stroke="#4e301b" stroke-width="1" stroke-linecap="round" opacity=".6"/>
+    <path d="M22 13.5l2.5 3" stroke="#6e8a3a" stroke-width="1.6" stroke-linecap="round"/><path d="M24.5 16.5c1.5-1.4 3.4-1.4 4.4-.4-1.4 1.2-3 1.3-4.4.4z" fill="#7da046"/>`,
+  generic: `<ellipse cx="24" cy="40" rx="15" ry="3" fill="#000" opacity=".3"/>
+    <rect x="9" y="13" width="30" height="25" rx="2.5" fill="url(#ra-ge)"/>
+    <path d="M9 21.5h30M9 29.5h30" stroke="#4a321d" stroke-width="1.2"/>
+    <path d="M9 13l30 25M39 13 9 38" stroke="#4a321d" stroke-width="1.2" opacity=".5"/>
+    <rect x="9" y="13" width="30" height="25" rx="2.5" fill="none" stroke="#c79a62" stroke-width="1.2"/>`,
+};
+export const RESOURCE_ICONS = [
+  ['chakra', 'Chakra métal'], ['fer', 'Minerai'], ['titane', 'Titane'], ['or', 'Or'],
+  ['charbon', 'Charbon'], ['resine', 'Résine'], ['bois', 'Bois'], ['generic', 'Caisse'],
+];
+export function resArt(key, cls = 'res-art') {
+  return raw(`<svg class="${cls}" viewBox="0 0 48 48" aria-hidden="true" focusable="false">${RES[key] || RES.generic}</svg>`);
+}
+
+// ───────────────────────── Coffre (expédition du jour) ─────────────────────────
+export function chestArt(open = false) {
+  const lid = open
+    ? `<g><path d="M30 64 40 22c1-4 4-6 8-6h72c4 0 7 2 8 6l10 42z" fill="url(#ch-wood2)" opacity=".95" transform="translate(0 -8) skewX(-4)"/>
+         <path d="M33 56 41 24h86l8 32" fill="none" stroke="url(#ch-gold)" stroke-width="4" transform="translate(0 -8) skewX(-4)"/></g>
+       <ellipse cx="84" cy="70" rx="58" ry="20" fill="url(#ch-shine)"/>
+       <g fill="url(#ch-gold)"><ellipse cx="66" cy="72" rx="9" ry="3.6"/><ellipse cx="84" cy="69" rx="9" ry="3.6"/><ellipse cx="102" cy="72" rx="9" ry="3.6"/><ellipse cx="75" cy="66" rx="8" ry="3.2"/><ellipse cx="94" cy="65.5" rx="8" ry="3.2"/></g>
+       <path d="M84 40l2.4 6 6 2.4-6 2.4-2.4 6-2.4-6-6-2.4 6-2.4z" fill="#fff3c4"/>
+       <path d="M118 46l1.4 3.6 3.6 1.4-3.6 1.4-1.4 3.6-1.4-3.6-3.6-1.4 3.6-1.4z" fill="#fff3c4" opacity=".85"/>`
+    : `<path d="M22 74V58c0-18 14-30 32-30h60c18 0 32 12 32 30v16z" fill="url(#ch-wood2)"/>
+       <path d="M22 66h124" stroke="#3b2414" stroke-width="2" opacity=".6"/>
+       <path d="M52 29v45M116 29v45" stroke="url(#ch-gold)" stroke-width="7"/>
+       <path d="M22 58c0-18 14-30 32-30h60c18 0 32 12 32 30" fill="none" stroke="url(#ch-gold)" stroke-width="4"/>`;
+  return raw(`<svg class="chest-art${open ? ' open' : ''}" viewBox="0 0 168 150" aria-hidden="true" focusable="false">
+    <ellipse cx="84" cy="138" rx="66" ry="8" fill="#000" opacity=".4"/>
+    ${lid}
+    <rect x="22" y="74" width="124" height="60" rx="6" fill="url(#ch-wood)"/>
+    <path d="M22 96h124M22 116h124" stroke="#2f1c10" stroke-width="2" opacity=".5"/>
+    <path d="M52 74v60M116 74v60" stroke="url(#ch-gold)" stroke-width="7"/>
+    <rect x="22" y="74" width="124" height="60" rx="6" fill="none" stroke="url(#ch-gold)" stroke-width="4"/>
+    <rect x="72" y="70" width="24" height="28" rx="4" fill="url(#ch-gold)" stroke="#6b4a17" stroke-width="1.5"/>
+    <circle cx="84" cy="81" r="3.6" fill="#2a1a08"/><path d="M84 83v8" stroke="#2a1a08" stroke-width="3" stroke-linecap="round"/>
+    <circle cx="30" cy="126" r="2" fill="#ffe7a3"/><circle cx="138" cy="126" r="2" fill="#ffe7a3"/>
+    <circle cx="30" cy="82" r="2" fill="#ffe7a3"/><circle cx="138" cy="82" r="2" fill="#ffe7a3"/>
+  </svg>`);
+}
+
+export function coinsArt() {
+  return raw(`<svg class="coins" viewBox="0 0 200 150" aria-hidden="true" focusable="false">
+    <g fill="url(#ch-gold)" stroke="#7a5418" stroke-width="1.5">
+      <ellipse cx="70" cy="128" rx="44" ry="13"/><ellipse cx="70" cy="116" rx="44" ry="13"/><ellipse cx="70" cy="104" rx="44" ry="13"/>
+      <ellipse cx="70" cy="92" rx="44" ry="13"/><ellipse cx="140" cy="130" rx="40" ry="12"/><ellipse cx="140" cy="119" rx="40" ry="12"/>
+      <ellipse cx="140" cy="108" rx="40" ry="12"/><ellipse cx="110" cy="70" rx="38" ry="12" transform="rotate(-12 110 70)"/>
+    </g>
+    <ellipse cx="70" cy="92" rx="30" ry="7" fill="none" stroke="#fff3c4" stroke-width="1.5" opacity=".6"/>
+  </svg>`);
+}
+
+export function lockerArt() {
+  return raw(`<svg class="locker-door" viewBox="0 0 92 110" aria-hidden="true" focusable="false">
+    <rect x="6" y="4" width="80" height="102" rx="8" fill="url(#lk-metal)" stroke="#5a4a3b" stroke-width="2"/>
+    <rect x="14" y="12" width="64" height="86" rx="5" fill="none" stroke="#e2bd6b" stroke-opacity=".35" stroke-width="1.5"/>
+    <path d="M26 24h40M26 30h40M26 36h40" stroke="#e2bd6b" stroke-opacity=".4" stroke-width="2" stroke-linecap="round"/>
+    <rect x="62" y="52" width="8" height="18" rx="3" fill="url(#ch-gold)"/>
+    <rect x="30" y="80" width="32" height="10" rx="2" fill="#120d0a" stroke="#e2bd6b" stroke-opacity=".35"/>
+  </svg>`);
+}
+
+export function ornament() {
+  return raw(`<svg viewBox="0 0 120 14" aria-hidden="true"><path d="M0 7h46M74 7h46" stroke="currentColor" stroke-width="1"/><path d="M60 1.5 65.5 7 60 12.5 54.5 7z" fill="currentColor"/><circle cx="50" cy="7" r="1.6" fill="currentColor"/><circle cx="70" cy="7" r="1.6" fill="currentColor"/></svg>`);
+}
+
+// Médaille : disque doré + ruban + icône
+export function medalArt(iconName, ribbon = '#8b2a3f') {
+  const body = P[iconName] || P.sparkle;
+  return raw(`<svg class="m-art" viewBox="0 0 54 54" aria-hidden="true" focusable="false">
+    <path d="M17 2h9l4 16h-9zM37 2h-9l-4 16h9z" fill="${ribbon}" opacity=".9"/>
+    <circle cx="27" cy="33" r="18" fill="url(#md-gold)" stroke="#7a5418" stroke-width="1.5"/>
+    <circle cx="27" cy="33" r="13.5" fill="none" stroke="#fff3c4" stroke-opacity=".55" stroke-width="1" stroke-dasharray="1.4 2.2"/>
+    <g transform="translate(18 24) scale(.75)" fill="none" stroke="#3a2608" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">${body}</g>
+  </svg>`);
+}

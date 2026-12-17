@@ -1,0 +1,354 @@
+// Composants d'interface partagés entre les pages.
+import {
+  html, raw, join, attr, state, branchById, money, num, fmtDate, fmtDateTime, fmtRel, fmtDuration, initials,
+  TIERS, STATUS, ROLES, RARITY, DANGER, openModal, rpc, q, sb, toast, go, busy, toLocalInput, fromLocalInput,
+  isGerance,
+} from './core.js';
+import { icon, stars, star } from './icons.js';
+
+export const safeColor = (c) => (/^#[0-9a-f]{3,8}$/i.test(String(c || '')) ? c : '#e2bd6b');
+
+export function avatar(p, size = '', opts = {}) {
+  if (!p) return html`<span class="avatar ${size}" style="--h:30">?</span>`;
+  const b = p.branch ? branchById(p.branch) : null;
+  const ring = opts.ring && b;
+  const style = `--h:${Number(p.avatar_hue) || 0}${ring ? `;--c:${safeColor(b.color)}` : ''}`;
+  return html`<span class="avatar ${size}${ring ? ' ring' : ''}" style="${style}" title="${p.display_name || ''}">${initials(p.display_name || p.username)}${
+    opts.crown ? html`<span class="crown">${icon('crown')}</span>` : ''}</span>`;
+}
+
+export function who(p, { sub, link = true, size = 'sm', ring = false, crown = false } = {}) {
+  if (!p) return html`<span class="who-line faint">${avatar(null, size)}<span class="name">Compte supprimé</span></span>`;
+  const inner = html`${avatar(p, size, { ring, crown })}<span class="grow" style="min-width:0">
+      <span class="name" style="display:block">${p.display_name || p.username}</span>
+      ${sub ? html`<span class="sub" style="display:block">${sub}</span>` : ''}</span>`;
+  return link ? html`<a class="who-line" href="#/casier/${p.id}">${inner}</a>` : html`<span class="who-line">${inner}</span>`;
+}
+
+export function avatars(list, max = 5) {
+  const arr = list || [];
+  return html`<span class="avatars">${join(arr.slice(0, max), (p) => avatar(p, 'xs'))}${
+    arr.length > max ? html`<span class="more">+${arr.length - max}</span>` : ''}</span>`;
+}
+
+export function branchTag(id, label) {
+  const b = branchById(id);
+  if (!b) return html`<span class="branch-tag faint">Sans branche</span>`;
+  return html`<span class="branch-tag" style="--c:${b.color}"><i class="gem"></i>${label || b.name}</span>`;
+}
+export function branchChip(id) {
+  const b = branchById(id);
+  if (!b) return '';
+  return html`<span class="branch-chip" style="--c:${b.color}"><i class="gem"></i>${b.name}</span>`;
+}
+
+export function tierBadge(tier) {
+  const t = TIERS[tier] || TIERS.mineure;
+  let pips = '';
+  for (let i = 0; i < t.pips; i++) pips += '<i></i>';
+  return html`<span class="tier tier-${tier in TIERS ? tier : 'mineure'}"><span class="pips">${raw(pips)}</span>${t.label}</span>`;
+}
+
+export function statusBadge(s) {
+  return html`<span class="status st-${s}"><i class="sdot"></i>${STATUS[s] || s}</span>`;
+}
+
+export function roleTag(role) {
+  if (role === 'gerance') return html`<span class="role-tag gerance">${icon('crown', 'ico-sm')}Gérance</span>`;
+  if (role === 'chef') return html`<span class="role-tag chef">${icon('shield', 'ico-sm')}Chef de branche</span>`;
+  return html`<span class="role-tag">Membre</span>`;
+}
+
+export const rarityTag = (r) => html`<span class="rarity rar-${r}">${RARITY[r] || r}</span>`;
+
+export function dangerMeter(n, withLabel = true) {
+  const d = Math.max(1, Math.min(5, Number(n) || 1));
+  return html`<span class="row" style="gap:8px"><span class="danger-meter d${d}" role="img" aria-label="Danger ${d} sur 5"><i></i><i></i><i></i><i></i><i></i></span>${
+    withLabel ? html`<span class="danger-label">${DANGER[d]}</span>` : ''}</span>`;
+}
+
+export function difficulty(n) {
+  const d = Math.max(1, Math.min(5, Number(n) || 1));
+  let s = '';
+  for (let i = 1; i <= 5; i++) s += `<i class="${i <= d ? 'on' : ''}"></i>`;
+  return html`<span class="diff" role="img" aria-label="Difficulté ${d} sur 5" title="Difficulté ${d}/5">${raw(s)}</span>`;
+}
+
+export function pageHead({ eyebrow, title, desc, actions }) {
+  return html`<header class="page-head">
+    <div class="titles">
+      ${eyebrow ? html`<div class="eyebrow">${eyebrow}</div>` : ''}
+      <h1 class="page-title">${title}</h1>
+      ${desc ? html`<p class="page-desc">${desc}</p>` : ''}
+    </div>
+    ${actions ? html`<div class="page-actions">${actions}</div>` : ''}
+  </header>`;
+}
+
+export function emptyState({ icon: ic = 'compass', title, text, action, small }) {
+  return html`<div class="empty${small ? ' sm' : ''}"><div class="art">${icon(ic)}</div>
+    ${title ? html`<h3>${title}</h3>` : ''}${text ? html`<p>${text}</p>` : ''}${action || ''}</div>`;
+}
+
+export function stat({ label, value, sub, icon: ic, hero, cls = '' }) {
+  return html`<div class="card stat${hero ? ' hero' : ''} ${cls}">
+    <div class="lbl">${ic ? icon(ic, 'ico-sm') : ''}${label}</div>
+    <div class="val">${value}</div>
+    ${sub ? html`<div class="sub">${sub}</div>` : ''}
+  </div>`;
+}
+
+export const loading = (text = 'Chargement…') => html`<div class="loading"><div class="spinner"></div><span>${text}</span></div>`;
+
+export function errorView(message, retry = true) {
+  return html`<div class="card"><div class="card-b">${emptyState({
+    icon: 'alert', title: 'Impossible de charger la page', text: message,
+    action: retry ? html`<button class="btn btn-outline" data-act="retry">${icon('refresh')}Réessayer</button>` : '',
+  })}</div></div>`;
+}
+
+export function steps(status) {
+  const order = ['ouverte', 'en_cours', 'terminee', 'cloturee'];
+  const labels = ['Inscriptions', 'En route', 'Retour', 'Clôture'];
+  const icons = ['users', 'compass', 'back', 'archive'];
+  const idx = order.indexOf(status);
+  return html`<div class="steps${status === 'annulee' ? ' cancelled' : ''}">${join(order, (s, i) => {
+    const cls = status === 'cloturee' ? 'done' : i < idx ? 'done' : i === idx ? 'now' : '';
+    return html`<div class="step ${cls}"><span class="bubble">${icon(cls === 'done' ? 'check' : icons[i])}</span><span>${labels[i]}</span></div>`;
+  })}</div>`;
+}
+
+export function starInput(name, value) {
+  const v = Number(value) || 0;
+  let s = '';
+  for (let i = 1; i <= 5; i++) {
+    s += `<button type="button" class="${i <= v ? 'on' : ''}" data-star="${i}" aria-label="${i} sur 5">${star(true)}</button>`;
+  }
+  return html`<div class="star-input" data-stars="${name}">${raw(s)}<input type="hidden" name="${name}" value="${v || ''}"></div>`;
+}
+// À appeler dans une fenêtre ou une page contenant des starInput
+export function wireStars(root) {
+  root.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-star]');
+    if (!b) return;
+    e.preventDefault();
+    const box = b.closest('[data-stars]');
+    const v = Number(b.dataset.star);
+    const input = box.querySelector('input');
+    const nv = Number(input.value) === v ? 0 : v;
+    input.value = nv || '';
+    box.querySelectorAll('[data-star]').forEach((x) => x.classList.toggle('on', Number(x.dataset.star) <= nv));
+  });
+}
+
+// ───────────────────────── Cartes d'expédition ─────────────────────────
+export function expCard(e, { showJoin = true } = {}) {
+  const when = e.status === 'en_cours' ? `Partie ${fmtRel(e.started_at)}`
+    : e.status === 'ouverte' ? (e.scheduled_at ? `Prévue le ${fmtDateTime(e.scheduled_at)}` : `Lancée ${fmtRel(e.created_at)}`)
+      : e.ended_at ? `Rentrée le ${fmtDate(e.ended_at)}` : fmtDate(e.created_at);
+  const canJoin = showJoin && !e.joined && (e.status === 'ouverte' || e.status === 'en_cours')
+    && !(e.max_participants && e.count >= e.max_participants)
+    && !(e.restricted && e.branch && state.me && e.branch !== state.me.branch && !isGerance());
+  const full = e.max_participants && e.count >= e.max_participants;
+  return html`<article class="exp t-${e.tier}${e.joined ? ' joined' : ''}" data-act="open-exp" data-id="${e.id}" tabindex="0" role="link" aria-label="${e.title}">
+    <div class="emb">${icon(e.kind === 'quotidienne' ? 'dice' : e.tier === 'legendaire' ? 'sparkle' : 'compass')}</div>
+    <div style="min-width:0">
+      <div class="t"><span class="no">n°${e.num}</span><b>${e.title}</b></div>
+      <div class="meta">
+        ${e.location_name ? html`<span>${icon('pin', 'ico-sm')}${e.location_name}</span>` : ''}
+        <span>${icon('clock', 'ico-sm')}${when}</span>
+        ${e.duration_minutes != null && (e.status === 'terminee' || e.status === 'cloturee') ? html`<span>${icon('hourglass', 'ico-sm')}${fmtDuration(e.duration_minutes)}</span>` : ''}
+        ${e.branch ? branchTag(e.branch, e.restricted ? `Réservée ${branchById(e.branch)?.name || ''}` : null) : ''}
+        ${e.riddles ? html`<span>${icon('key', 'ico-sm')}${e.riddles_solved}/${e.riddles} énigmes</span>` : ''}
+        ${e.chest_opened ? html`<span class="gold">${icon('chest', 'ico-sm')}Coffre ouvert</span>` : ''}
+        ${e.loot_value ? html`<span>${icon('coins', 'ico-sm')}${money(e.loot_value)}</span>` : ''}
+      </div>
+    </div>
+    <div class="side">
+      <div class="row-wrap" style="justify-content:flex-end">${tierBadge(e.tier)}${statusBadge(e.status)}</div>
+      <div class="row" style="justify-content:flex-end">
+        ${avatars(e.members, 5)}
+        <span class="xsmall faint tnum">${e.count}${e.max_participants ? `/${e.max_participants}` : ''}</span>
+        ${e.joined ? html`<span class="mine">${icon('check', 'ico-sm')}Inscrit·e</span>`
+          : canJoin ? html`<button class="btn btn-gold btn-xs" data-act="join-exp" data-id="${e.id}">${icon('plus', 'ico-sm')}Je participe</button>`
+            : full && e.status === 'ouverte' ? html`<span class="badge plain">Complète</span>` : ''}
+      </div>
+    </div>
+  </article>`;
+}
+
+// Gestionnaires communs pour les cartes d'expédition
+export function expHandlers(refresh) {
+  return {
+    'open-exp': (el, ev) => {
+      if (ev.target.closest('[data-act="join-exp"], a')) return;
+      go(`#/expedition/${el.dataset.id}`);
+    },
+    'join-exp': async (el, ev) => {
+      ev.stopPropagation();
+      await busy(el, async () => {
+        await rpc('join_expedition', { p_id: el.dataset.id });
+        toast('Inscription enregistrée : elle apparaît dans ton casier.');
+        if (refresh) await refresh();
+      });
+    },
+  };
+}
+
+// Clavier : Entrée ouvre une carte cliquable
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter') return;
+  const el = e.target.closest && e.target.closest('[data-act="open-exp"]');
+  if (el && e.target === el) el.click();
+});
+
+// ───────────────────────── Lancer / modifier une expédition ─────────────────────────
+async function loadLocations() {
+  try {
+    return await q(sb.from('locations').select('id,name,region,danger').order('name'));
+  } catch {
+    return [];
+  }
+}
+
+function expeditionForm(e, locations) {
+  const s = state.settings || {};
+  const tiers = [
+    ['mineure', 'Mineure', `Base ${money(s.pay_mineure)} / pers.`],
+    ['majeure', 'Majeure', `Base ${money(s.pay_majeure)} / pers.`],
+    ['legendaire', 'Légendaire', `Base ${money(s.pay_legendaire)} / pers.`],
+  ];
+  const tier = (e && e.tier) || 'mineure';
+  const knownLoc = e && e.location_id;
+  const freeLoc = e && !e.location_id && e.location_name;
+  return html`
+    <div class="form">
+      <div class="field">
+        <label for="f-title">Nom de l'expédition</label>
+        <input class="input" id="f-title" name="title" maxlength="90" required placeholder="Ex. Fouille des ruines de l'Est" value="${(e && e.title) || ''}">
+      </div>
+      <div class="field">
+        <span class="label">Rang</span>
+        <div class="choice-grid">${join(tiers, ([v, l, sub]) => html`
+          <label class="choice"><input type="radio" name="tier" value="${v}"${attr(v === tier, 'checked')}>
+            <span>${tierBadge(v)}</span><span class="c-sub">${sub}</span></label>`)}
+        </div>
+        <span class="hint">Le rang fixe la base du salaire de chaque participant.</span>
+      </div>
+      <div class="form-row">
+        <div class="field">
+          <label for="f-loc">Lieu</label>
+          <select class="select" id="f-loc" name="location_id">
+            <option value="">Lieu non précisé</option>
+            ${join(locations, (l) => html`<option value="${l.id}"${attr(knownLoc === l.id, 'selected')}>${l.name}${l.region ? ` (${l.region})` : ''}</option>`)}
+            <option value="__free"${attr(freeLoc, 'selected')}>Autre lieu (saisie libre)</option>
+          </select>
+        </div>
+        <div class="field" data-free-loc${attr(!freeLoc, 'hidden')}>
+          <label for="f-locname">Nom du lieu</label>
+          <input class="input" id="f-locname" name="location_name" maxlength="120" value="${freeLoc ? e.location_name : ''}" placeholder="Ex. Grotte du Nord">
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="field">
+          <label for="f-branch">Branche</label>
+          <select class="select" id="f-branch" name="branch">
+            <option value="">Toute la section</option>
+            ${join(state.branches, (b) => html`<option value="${b.id}"${attr(e ? e.branch === b.id : false, 'selected')}>${b.name}</option>`)}
+          </select>
+        </div>
+        <div class="field">
+          <label for="f-max">Places (vide = illimité)</label>
+          <input class="input" id="f-max" name="max" type="number" min="1" max="200" inputmode="numeric" data-num value="${(e && e.max_participants) || ''}">
+        </div>
+      </div>
+      <label class="check"><input type="checkbox" name="restricted"${attr(e && e.restricted, 'checked')}><span><b>Réservée aux membres de la branche choisie</b><br>Les autres membres verront l'expédition sans pouvoir s'inscrire.</span></label>
+      <div class="field">
+        <label for="f-when">Départ prévu (facultatif)</label>
+        <input class="input" id="f-when" name="scheduled_at" type="datetime-local" value="${toLocalInput(e && e.scheduled_at)}">
+      </div>
+      <div class="field">
+        <label for="f-desc">Objectif, consignes, matériel</label>
+        <textarea class="textarea" id="f-desc" name="description" maxlength="4000" placeholder="Ce qu'on cherche, qui fait quoi, ce qu'il faut emporter…">${(e && e.description) || ''}</textarea>
+      </div>
+    </div>`;
+}
+
+function readExpeditionForm(d) {
+  const free = d.location_id === '__free';
+  return {
+    p_title: d.title,
+    p_tier: d.tier || 'mineure',
+    p_location_id: free || !d.location_id ? null : d.location_id,
+    p_location_name: free ? d.location_name || '' : '',
+    p_branch: d.branch || null,
+    p_restricted: !!d.restricted,
+    p_description: d.description || '',
+    p_scheduled_at: fromLocalInput(d.scheduled_at),
+    p_max: d.max ? Math.round(d.max) : null,
+  };
+}
+
+function wireLocation(dlg) {
+  const sel = dlg.querySelector('#f-loc');
+  const free = dlg.querySelector('[data-free-loc]');
+  sel.addEventListener('change', () => {
+    free.hidden = sel.value !== '__free';
+    if (!free.hidden) free.querySelector('input').focus();
+  });
+}
+
+export async function openLaunchModal(preset = null) {
+  const locations = await loadLocations();
+  openModal({
+    title: 'Lancer une expédition',
+    icon: 'compass',
+    wide: true,
+    body: expeditionForm(preset, locations),
+    submit: 'Lancer',
+    onMount: wireLocation,
+    onSubmit: async (form, d) => {
+      const args = readExpeditionForm(d);
+      if (!args.p_title || args.p_title.length < 2) throw new Error("Donne un nom à l'expédition.");
+      if (args.p_restricted && !args.p_branch) throw new Error("Choisis la branche à qui l'expédition est réservée.");
+      const id = await rpc('create_expedition', args);
+      toast('Expédition lancée : toute la section a été prévenue.');
+      go(`#/expedition/${id}`);
+    },
+  });
+}
+
+export async function openEditExpeditionModal(e, onDone) {
+  const locations = await loadLocations();
+  openModal({
+    title: `Modifier l'expédition n°${e.num}`,
+    icon: 'edit',
+    wide: true,
+    body: expeditionForm(e, locations),
+    onMount: wireLocation,
+    onSubmit: async (form, d) => {
+      const a = readExpeditionForm(d);
+      if (!a.p_title || a.p_title.length < 2) throw new Error("Donne un nom à l'expédition.");
+      if (a.p_restricted && !a.p_branch) throw new Error("Choisis la branche à qui l'expédition est réservée.");
+      await rpc('update_expedition', { p_id: e.id, ...a });
+      toast('Expédition mise à jour.');
+      if (onDone) await onDone();
+    },
+  });
+}
+
+// Petit sélecteur de membres (liste + recherche)
+export function memberSelect(name, members, { placeholder = 'Choisir un membre', required = true } = {}) {
+  return html`<select class="select" name="${name}"${attr(required, 'required')}>
+    <option value="">${placeholder}</option>
+    ${join(members, (m) => html`<option value="${m.id}">${m.display_name}${m.branch ? ` · ${branchById(m.branch)?.name || ''}` : ''}</option>`)}
+  </select>`;
+}
+
+export function roleLabel(p) {
+  const parts = [];
+  if (p.grade) parts.push(p.grade);
+  else parts.push(ROLES[p.role] || 'Membre');
+  if (p.branch && branchById(p.branch)) parts.push(branchById(p.branch).name);
+  return parts.join(' · ');
+}

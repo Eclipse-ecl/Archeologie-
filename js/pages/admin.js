@@ -1,0 +1,725 @@
+// Gérance : candidatures, membres, paie, trésorerie, ressources, paramètres, journal, système.
+import {
+  html, join, attr, rpc, state, bind, CONFIG, branchById, isGerance, money, num, signed, plural,
+  fmtDate, fmtDateTime, fmtRel, fmtDuration, toast, busy, openModal, confirmBox, go, currency,
+  ROLES, MEMBER_STATUS, RARITY, TREASURY_KIND,
+} from '../core.js';
+import { icon, stars, resArt, RESOURCE_ICONS } from '../icons.js';
+import { pageHead, who, avatar, branchTag, roleTag, tierBadge, rarityTag, emptyState, stat, memberSelect } from '../ui.js';
+import { openTreasuryModal } from './treasury.js';
+import { openPricesModal } from './stock.js';
+import { refreshMe } from '../app.js';
+
+const TABS = [
+  ['membres', 'Membres', 'users'],
+  ['paie', 'Paie', 'wallet'],
+  ['tresorerie', 'Trésorerie', 'coins'],
+  ['ressources', 'Ressources', 'crate'],
+  ['parametres', 'Paramètres', 'sliders'],
+  ['journal', 'Journal', 'scroll'],
+  ['systeme', 'Système', 'pulse'],
+];
+const STATUS_BADGE = { actif: 'good', suspendu: 'warn', ancien: 'plain', refuse: 'bad', en_attente: 'info' };
+
+const branchOptions = (sel) => html`<option value="">Sans branche</option>${join(state.branches, (b) => html`<option value="${b.id}"${attr(sel === b.id, 'selected')}>${b.name}</option>`)}`;
+const roleOptions = (sel) => join(Object.entries(ROLES), ([k, l]) => html`<option value="${k}"${attr(sel === k, 'selected')}>${l}</option>`);
+
+// Montant d'une participation, même calcul que la base (participation_pay)
+export function payFor(s, { tier, minutes, chest, leader, absent, rating }) {
+  if (absent) return 0;
+  const base = tier === 'majeure' ? s.pay_majeure : tier === 'legendaire' ? s.pay_legendaire : s.pay_mineure;
+  const rate = [0, s.rate_1, s.rate_2, s.rate_3, s.rate_4, s.rate_5][Number(rating) || 3];
+  return Math.round((Number(base) + (Number(s.pay_per_hour) * (Number(minutes) || 0)) / 60)
+    * (Number(rate) / 100)
+    * (chest ? 1 + Number(s.chest_bonus_pct) / 100 : 1)
+    * (leader ? 1 + Number(s.leader_bonus_pct) / 100 : 1));
+}
+
+function detailsList(details) {
+  if (!details || !details.length) return html`<p class="xsmall faint">Aucune participation : prime libre.</p>`;
+  return html`<ul class="list pay-details">${join(details, (x) => html`<li>
+    <div class="grow" style="min-width:0"><a class="small" href="#/expedition/${x.expedition_id}"><b>n°${x.num}</b> ${x.title}</a>
+      <div class="xsmall faint row-wrap" style="gap:6px">${tierBadge(x.tier)}${x.minutes != null ? html`<span>${fmtDuration(x.minutes)}</span>` : ''}
+        ${x.chest ? html`<span class="gold">Coffre</span>` : ''}${x.leader ? html`<span>Chef d'expédition</span>` : ''}
+        ${x.absent ? html`<span class="warn-text">Absent</span>` : x.rating ? stars(x.rating) : html`<span>Sans avis</span>`}</div></div>
+    <b class="tnum nowrap">${money(x.amount)}</b></li>`)}</ul>`;
+}
+
+// ───────────────────────── Membres ─────────────────────────
+function candidature(p) {
+  return html`<form class="cand" data-form="approve" data-id="${p.id}" novalidate>
+    <div class="row" style="align-items:flex-start">
+      ${avatar(p, 'md')}
+      <div class="grow"><b>${p.display_name}</b><div class="xsmall faint">@${p.username} · candidature ${fmtRel(p.created_at)}</div></div>
+      ${p.branch_wish ? branchTag(p.branch_wish, `Souhaite ${branchById(p.branch_wish)?.name || ''}`) : ''}
+    </div>
+    ${p.motivation ? html`<blockquote class="motivation">${p.motivation}</blockquote>` : html`<p class="small faint">Pas de motivation écrite.</p>`}
+    <div class="form-row three">
+      <div class="field"><label for="a-b-${p.id}">Branche</label><select class="select" id="a-b-${p.id}" name="branch">${branchOptions(p.branch_wish)}</select></div>
+      <div class="field"><label for="a-r-${p.id}">Rôle</label><select class="select" id="a-r-${p.id}" name="role">${roleOptions('membre')}</select></div>
+      <div class="field"><label for="a-g-${p.id}">Grade (facultatif)</label><input class="input" id="a-g-${p.id}" name="grade" maxlength="40" placeholder="Ex. Apprenti"></div>
+    </div>
+    <div class="row-wrap">
+      <button class="btn btn-good btn-sm" type="submit">${icon('check', 'ico-sm')}Accepter</button>
+      <button class="btn btn-ghost btn-sm" type="button" data-act="reject" data-id="${p.id}">${icon('x', 'ico-sm')}Refuser</button>
+    </div>
+  </form>`;
+}
+
+function memberRows(list) {
+  if (!list.length) return html`<tr><td colspan="7">${emptyState({ icon: 'users', text: 'Aucun membre ne correspond.', small: true })}</td></tr>`;
+  return join(list, (p) => html`<tr>
+    <td class="lead">${who(p, { size: 'sm', sub: p.grade || `@${p.username}`, crown: p.role === 'gerance' })}</td>
+    <td data-label="Branche">${p.branch ? branchTag(p.branch) : html`<span class="faint small">Aucune</span>`}</td>
+    <td data-label="Rôle">${roleTag(p.role)}</td>
+    <td data-label="Statut"><span class="badge ${STATUS_BADGE[p.status] || 'plain'}">${MEMBER_STATUS[p.status] || p.status}</span></td>
+    <td class="num" data-label="Expéditions">${num(p.expeditions)}</td>
+    <td class="small faint nowrap" data-label="Vu">${p.last_seen_at ? fmtRel(p.last_seen_at) : 'Jamais'}</td>
+    <td class="actions">
+      <button class="btn btn-ghost btn-xs" data-act="edit-member" data-id="${p.id}">${icon('edit', 'ico-sm')}Modifier</button>
+      <button class="btn btn-ghost btn-xs" data-act="pwd" data-id="${p.id}" aria-label="Nouveau mot de passe pour ${p.display_name}" title="Nouveau mot de passe">${icon('key', 'ico-sm')}</button>
+      ${p.id !== state.me.id ? html`<button class="btn btn-ghost btn-xs" data-act="del-member" data-id="${p.id}" aria-label="Supprimer ${p.display_name}" title="Supprimer le compte">${icon('trash', 'ico-sm')}</button>` : ''}
+    </td></tr>`);
+}
+
+function membersTab(d) {
+  const counts = {};
+  d.members.forEach((p) => { counts[p.status] = (counts[p.status] || 0) + 1; });
+  return html`
+    <section class="card${d.pending.length ? ' glow' : ''}">
+      <div class="card-h"><h2>${icon('user-plus')}Candidatures</h2>${d.pending.length ? html`<span class="badge gold">${d.pending.length} en attente</span>` : ''}</div>
+      <div class="card-b">${d.pending.length ? html`<div class="stack">${join(d.pending, candidature)}</div>`
+        : emptyState({ icon: 'user-plus', title: 'Aucune candidature', text: "Les nouveaux comptes attendent ici ta validation avant d'accéder au site.", small: true })}</div>
+    </section>
+    <section class="card mt-lg">
+      <div class="card-h"><h2>${icon('users')}Membres</h2><span class="pill-num">${d.members.length}</span></div>
+      <div class="card-b">
+        <div class="toolbar">
+          <div class="seg" role="group" aria-label="Filtrer par statut">
+            ${join([['actif', 'Actifs'], ['suspendu', 'Suspendus'], ['ancien', 'Anciens'], ['refuse', 'Refusés'], ['tous', 'Tous']], ([k, l]) => html`<button class="${k === 'actif' ? 'on' : ''}" data-act="mfilter" data-f="${k}">${l}${k !== 'tous' ? html` <span class="n">${counts[k] || 0}</span>` : ''}</button>`)}
+          </div>
+          <label class="search"><span class="sr-only">Chercher un membre</span>${icon('search')}<input class="input" type="search" placeholder="Chercher un membre" data-input="msearch"></label>
+        </div>
+        <div class="table-wrap"><table class="table stack">
+          <thead><tr><th>Membre</th><th>Branche</th><th>Rôle</th><th>Statut</th><th class="num">Expé.</th><th>Vu</th><th></th></tr></thead>
+          <tbody data-members></tbody>
+        </table></div>
+      </div>
+    </section>`;
+}
+
+function openMemberModal(p, onDone) {
+  openModal({
+    title: `Fiche de ${p.display_name}`,
+    icon: 'user',
+    body: html`<div class="form">
+      <div class="row">${avatar(p, 'md')}<div><b>${p.display_name}</b><div class="xsmall faint">@${p.username}${p.joined_at ? ` · membre depuis le ${fmtDate(p.joined_at)}` : ''}</div></div></div>
+      <div class="form-row">
+        <div class="field"><label for="m-b">Branche</label><select class="select" id="m-b" name="branch">${branchOptions(p.branch)}</select></div>
+        <div class="field"><label for="m-r">Rôle</label><select class="select" id="m-r" name="role">${roleOptions(p.role)}</select></div>
+      </div>
+      <div class="form-row">
+        <div class="field"><label for="m-g">Grade</label><input class="input" id="m-g" name="grade" maxlength="40" value="${p.grade}" placeholder="Ex. Archéologue confirmé"></div>
+        <div class="field"><label for="m-s">Statut</label><select class="select" id="m-s" name="status">${join(['actif', 'suspendu', 'ancien', 'refuse'], (k) => html`<option value="${k}"${attr(p.status === k, 'selected')}>${MEMBER_STATUS[k]}</option>`)}</select></div>
+      </div>
+      <p class="xsmall faint">Suspendu : plus d'accès au site. Ancien : garde son historique sans accès. Un chef de branche gère la page de sa branche et ses expéditions.</p>
+    </div>`,
+    onSubmit: async (f, v) => {
+      await rpc('update_member', { p_user: p.id, p_branch: v.branch || null, p_role: v.role, p_grade: v.grade || '', p_status: v.status });
+      toast('Fiche mise à jour.');
+      await onDone();
+    },
+  });
+}
+
+function openPasswordModal(p) {
+  openModal({
+    title: `Mot de passe de ${p.display_name}`,
+    icon: 'key',
+    body: html`<div class="form">
+      <p class="small muted">Pour un membre qui a oublié le sien. Donne-lui le nouveau mot de passe en privé : il pourra le changer depuis son profil.</p>
+      <div class="field"><label for="pw-1">Nouveau mot de passe</label><input class="input" id="pw-1" name="pw" type="text" minlength="6" maxlength="72" autocomplete="off" required></div>
+    </div>`,
+    submit: 'Changer le mot de passe',
+    onSubmit: async (f, v) => {
+      if (!v.pw || v.pw.length < 6) throw new Error('Six caractères minimum.');
+      await rpc('set_member_password', { p_user: p.id, p_password: v.pw });
+      toast(`Mot de passe de ${p.display_name} changé.`);
+    },
+  });
+}
+
+// ───────────────────────── Paie ─────────────────────────
+async function payTab(ctx) {
+  const payId = ctx.query.get('paie');
+  if (payId) return payrollDetail(ctx, payId);
+  const [pv, tr] = await Promise.all([rpc('get_payroll_preview'), rpc('get_treasury')]);
+  const s = pv.settings;
+  const lines = pv.lines.map((l) => ({ ...l, amount: Number(l.computed) || 0, include: true }));
+  const history = tr.payrolls || [];
+  const view = html`
+    <div class="grid g-4">
+      ${stat({ label: 'Salaires calculés', icon: 'wallet', value: money(pv.total), sub: plural(lines.length, 'membre', 'membres') })}
+      ${stat({ label: 'Expéditions à payer', icon: 'compass', value: num(pv.expeditions), sub: 'Clôturées, pas encore payées' })}
+      ${stat({ label: 'Trésorerie', icon: 'coins', value: money(pv.balance), sub: `Réserve : ${money(s.treasury_reserve)}` })}
+      ${stat({ label: 'En attente de clôture', icon: 'hourglass', value: num(pv.waiting), sub: 'Expéditions rentrées' })}
+    </div>
+    ${pv.waiting ? html`<div class="notice warn mt">${icon('alert')}<div>${plural(pv.waiting, 'expédition est rentrée', 'expéditions sont rentrées')} sans être clôturée. Ses participants entreront dans la paie après la clôture. <a class="gold" href="#/expeditions?f=retour">Voir</a></div></div>` : ''}
+    <div class="grid g-main mt-lg">
+      <section class="card">
+        <div class="card-h"><h2>${icon('list')}Lignes de paie</h2><button class="btn btn-ghost btn-sm" data-act="add-line">${icon('plus', 'ico-sm')}Prime ou membre</button></div>
+        <div class="card-b" data-lines></div>
+      </section>
+      <section class="card pay-summary">
+        <div class="card-h"><h2>${icon('scale')}Bilan</h2></div>
+        <div class="card-b stack">
+          <div class="sim">
+            <div class="line"><span>Salaires versés</span><b data-sum="total"></b></div>
+            <div class="line"><span>Trésorerie actuelle</span><b>${money(pv.balance)}</b></div>
+            <div class="line"><span>Après les salaires</span><b data-sum="after"></b></div>
+            <div class="line"><span>Réserve gardée</span><b>${money(s.treasury_reserve)}</b></div>
+            <div class="line"><span>Versé à l'économie</span><b data-sum="econ"></b></div>
+            <div class="line total"><span>Solde final</span><b data-sum="final"></b></div>
+          </div>
+          <label class="check"><input type="checkbox" data-change="recalc" data-econ checked><span><b>Verser le surplus à l'économie</b><br>Tout ce qui dépasse la réserve part à l'économie avec la paie.</span></label>
+          <div class="notice bad" data-short hidden>${icon('alert')}<div data-short-text></div></div>
+          <div class="field"><label for="pay-l">Libellé</label><input class="input" id="pay-l" maxlength="120" value="Paie du ${fmtDate(new Date())}"></div>
+          <div class="field"><label for="pay-n">Note (facultatif)</label><textarea class="textarea" id="pay-n" maxlength="1000" style="min-height:70px"></textarea></div>
+          <button class="btn btn-gold btn-lg" data-act="validate">${icon('check')}Valider la paie</button>
+          <p class="xsmall faint">Chaque membre payé reçoit une notification et la paie apparaît dans son casier.</p>
+        </div>
+      </section>
+    </div>
+    <section class="card mt-lg">
+      <div class="card-h"><h2>${icon('archive')}Paies précédentes</h2></div>
+      <div class="card-b">${history.length ? html`<ul class="list">${join(history, (p) => html`<li>
+          <span class="pill-num">n°${p.num}</span>
+          <div class="grow" style="min-width:0"><a href="#/gerance/paie?paie=${p.id}"><b>${p.label || `Paie n°${p.num}`}</b></a>
+            <div class="xsmall faint">${fmtDate(p.created_at)} · ${p.author ? p.author.display_name : ''} · ${p.paid_lines}/${p.lines} remis</div></div>
+          <div class="right"><b class="tnum">${money(p.total_salaries)}</b>${p.economy_amount ? html`<div class="xsmall faint">+ ${money(p.economy_amount)} à l'économie</div>` : ''}</div>
+        </li>`)}</ul>`
+        : emptyState({ icon: 'wallet', text: 'Aucune paie validée pour le moment.', small: true })}</div>
+    </section>`;
+
+  ctx.root.querySelector('[data-tab]').innerHTML = String(view);
+  const box = ctx.root.querySelector('[data-lines]');
+  const sumEl = (k) => ctx.root.querySelector(`[data-sum="${k}"]`);
+  const econBox = ctx.root.querySelector('[data-econ]');
+  const shortBox = ctx.root.querySelector('[data-short]');
+  const validateBtn = ctx.root.querySelector('[data-act="validate"]');
+
+  const drawLines = () => {
+    box.innerHTML = String(lines.length ? html`<div class="table-wrap"><table class="table stack pay-table">
+      <thead><tr><th style="width:36px"><span class="sr-only">Inclure</span></th><th>Membre</th><th>Participations</th><th class="num">Calculé</th><th class="num">Versé</th></tr></thead>
+      <tbody>${join(lines, (l, i) => html`<tr class="${l.include ? '' : 'off'}">
+        <td><label class="check" title="Inclure dans la paie"><input type="checkbox" data-change="inc" data-i="${i}"${attr(l.include, 'checked')}><span class="sr-only">Inclure ${l.display_name}</span></label></td>
+        <td class="lead">${who(l, { size: 'sm', sub: l.branch ? branchById(l.branch)?.name : 'Sans branche' })}</td>
+        <td data-label="Participations">${l.details && l.details.length ? html`<details class="fold"><summary>${plural(l.participations, 'participation', 'participations')}<span class="chev">${icon('chev-r', 'ico-sm')}</span></summary><div class="fold-b">${detailsList(l.details)}</div></details>`
+          : html`<span class="badge plain">Prime</span>`}</td>
+        <td class="num" data-label="Calculé">${money(l.computed || 0)}</td>
+        <td class="num" data-label="Versé"><div class="input-group" style="justify-content:flex-end"><input class="input num input-sm" type="number" min="0" step="1" inputmode="numeric" value="${l.amount}" data-input="amount" data-i="${i}" aria-label="Montant versé à ${l.display_name}" style="max-width:130px"><span class="addon">${currency()}</span></div></td>
+      </tr>`)}</tbody></table></div>`
+      : emptyState({ icon: 'wallet', title: 'Rien à payer', text: "Les participations des expéditions clôturées apparaîtront ici. Tu peux quand même verser une prime.", small: true }));
+    recalc();
+  };
+  const recalc = () => {
+    const total = lines.filter((l) => l.include).reduce((a, l) => a + Math.max(0, Math.round(Number(l.amount) || 0)), 0);
+    const after = pv.balance - total;
+    const econ = econBox.checked ? Math.max(0, after - Number(s.treasury_reserve)) : 0;
+    sumEl('total').textContent = money(total);
+    sumEl('after').textContent = money(after);
+    sumEl('econ').textContent = money(econ);
+    sumEl('final').textContent = money(after - econ);
+    const short = total > pv.balance;
+    shortBox.hidden = !short;
+    if (short) shortBox.querySelector('[data-short-text]').textContent = `Fonds insuffisants : il manque ${money(total - pv.balance)}. Vends des ressources avant de payer.`;
+    const count = lines.filter((l) => l.include).length;
+    validateBtn.disabled = short || !count;
+    return { total, econ, count };
+  };
+  drawLines();
+
+  bind(ctx.root, {
+    inc: (el) => { lines[Number(el.dataset.i)].include = el.checked; el.closest('tr').classList.toggle('off', !el.checked); recalc(); },
+    amount: (el) => { lines[Number(el.dataset.i)].amount = Number(el.value) || 0; recalc(); },
+    recalc: () => recalc(),
+    'add-line': () => {
+      const taken = new Set(lines.map((l) => l.id));
+      const free = pv.members.filter((m) => !taken.has(m.id));
+      if (!free.length) { toast('Tous les membres actifs sont déjà dans la paie.', 'info'); return; }
+      openModal({
+        title: 'Ajouter une prime',
+        icon: 'plus',
+        body: html`<div class="form">
+          <div class="field"><label>Membre</label>${memberSelect('user', free)}</div>
+          <div class="field"><label for="pr-a">Montant</label><div class="input-group"><input class="input num" id="pr-a" name="amount" type="number" min="1" step="1" inputmode="numeric" required data-num><span class="addon">${currency()}</span></div></div>
+        </div>`,
+        submit: 'Ajouter',
+        onSubmit: (f, v) => {
+          if (!v.user) throw new Error('Choisis un membre.');
+          if (!v.amount || v.amount <= 0) throw new Error('Indique un montant.');
+          const m = free.find((x) => x.id === v.user);
+          lines.push({ ...m, computed: 0, participations: 0, details: [], amount: Math.round(v.amount), include: true });
+          drawLines();
+        },
+      });
+    },
+    validate: async (btn) => {
+      const { total, econ, count } = recalc();
+      const ok = await confirmBox({
+        title: 'Valider la paie ?',
+        icon: 'wallet',
+        text: `${plural(count, 'membre reçoit', 'membres reçoivent')} ${money(total)} au total${econ ? `, et ${money(econ)} partent à l'économie` : ''}. Les participations passent en « payé » dans les casiers. Une paie validée ne s'annule pas.`,
+        confirm: 'Valider',
+      });
+      if (!ok) return;
+      await busy(btn, async () => {
+        const id = await rpc('validate_payroll', {
+          p_lines: lines.filter((l) => l.include).map((l) => ({ user_id: l.id, amount: Math.max(0, Math.round(Number(l.amount) || 0)) })),
+          p_label: ctx.root.querySelector('#pay-l').value.trim(),
+          p_note: ctx.root.querySelector('#pay-n').value.trim(),
+          p_economy: econBox.checked,
+        });
+        toast('Paie validée : chaque membre a été prévenu.');
+        go(`#/gerance/paie?paie=${id}`);
+      });
+    },
+  });
+}
+
+async function payrollDetail(ctx, id) {
+  const p = await rpc('get_payroll', { p_id: id });
+  const paid = p.lines.filter((l) => l.paid).length;
+  ctx.root.querySelector('[data-tab]').innerHTML = String(html`
+    <a class="btn btn-ghost btn-sm" href="#/gerance/paie">${icon('chev-l', 'ico-sm')}Retour à la paie</a>
+    <div class="grid g-main mt">
+      <section class="card">
+        <div class="card-h"><h2>${icon('wallet')}Paie n°${p.num}${p.label ? ` · ${p.label}` : ''}</h2><span class="xsmall faint">${fmtDateTime(p.created_at)}</span></div>
+        <div class="card-b">
+          <div class="between small" style="margin-bottom:6px"><span class="muted">Salaires remis en main propre</span><b class="tnum">${paid}/${p.lines.length}</b></div>
+          <div class="meter" style="margin-bottom:16px"><i style="width:${p.lines.length ? Math.round((paid / p.lines.length) * 100) : 0}%"></i></div>
+          <div class="table-wrap"><table class="table stack">
+            <thead><tr><th>Membre</th><th>Participations</th><th class="num">Calculé</th><th class="num">Versé</th><th>Remis</th></tr></thead>
+            <tbody>${join(p.lines, (l) => html`<tr>
+              <td class="lead">${l.id ? who(l, { size: 'sm', sub: l.branch ? branchById(l.branch)?.name : '' }) : html`<span class="faint">Compte supprimé</span>`}</td>
+              <td data-label="Participations">${l.details && l.details.length ? html`<details class="fold"><summary>${plural(l.participations, 'participation', 'participations')}<span class="chev">${icon('chev-r', 'ico-sm')}</span></summary><div class="fold-b">${detailsList(l.details)}</div></details>` : html`<span class="badge plain">Prime</span>`}</td>
+              <td class="num" data-label="Calculé">${money(l.computed)}</td>
+              <td class="num" data-label="Versé"><b>${money(l.amount)}</b>${Number(l.amount) !== Number(l.computed) ? html`<div class="xsmall faint">${signed(Number(l.amount) - Number(l.computed))}</div>` : ''}</td>
+              <td data-label="Remis"><label class="switch"><input type="checkbox" data-change="paid" data-line="${l.line_id}"${attr(l.paid, 'checked')}><span class="small">${l.paid ? `le ${fmtDate(l.paid_at)}` : 'À remettre'}</span></label></td>
+            </tr>`)}</tbody></table></div>
+        </div>
+      </section>
+      <section class="card">
+        <div class="card-h"><h2>${icon('scale')}Résumé</h2></div>
+        <div class="card-b stack">
+          <dl class="kv">
+            <dt>Trésorerie avant</dt><dd>${money(p.balance_before)}</dd>
+            <dt>Salaires</dt><dd class="amount-neg">${signed(-p.total_salaries)}</dd>
+            <dt>Économie</dt><dd class="amount-neg">${signed(-p.economy_amount)}</dd>
+            <dt>Trésorerie après</dt><dd>${money(p.balance_after)}</dd>
+          </dl>
+          ${p.note ? html`<p class="small muted pre">${p.note}</p>` : ''}
+          <p class="xsmall faint">Validée par ${p.author ? p.author.display_name : 'un compte supprimé'}.</p>
+          ${paid < p.lines.length ? html`<button class="btn btn-outline btn-sm" data-act="all-paid">${icon('check', 'ico-sm')}Tout marquer remis</button>` : ''}
+        </div>
+      </section>
+    </div>`);
+  bind(ctx.root, {
+    paid: async (el) => {
+      el.disabled = true;
+      try {
+        await rpc('set_payslip_paid', { p_line: Number(el.dataset.line), p_paid: el.checked });
+        await ctx.refresh();
+      } catch (e) {
+        el.checked = !el.checked;
+        toast(e.message, 'err');
+      } finally { if (el.isConnected) el.disabled = false; }
+    },
+    'all-paid': (btn) => busy(btn, async () => {
+      for (const l of p.lines.filter((x) => !x.paid)) await rpc('set_payslip_paid', { p_line: Number(l.line_id), p_paid: true });
+      await ctx.refresh();
+    }, 'Tous les salaires sont marqués remis.'),
+  });
+}
+
+// ───────────────────────── Trésorerie ─────────────────────────
+async function treasuryTab(ctx) {
+  const t = await rpc('get_treasury');
+  const tot = t.totals;
+  ctx.root.querySelector('[data-tab]').innerHTML = String(html`
+    <div class="grid g-main">
+      <div class="stack-lg">
+        <section class="vault">
+          <div class="lbl">Trésorerie de la section</div>
+          <div class="big">${num(t.balance)}<small>${currency()}</small></div>
+          <p class="muted small" style="margin-top:6px">Réserve gardée à chaque paie : ${money(t.reserve)}</p>
+          <div class="row-wrap" style="margin-top:16px">
+            <button class="btn btn-gold" data-act="op">${icon('coins')}Opération</button>
+            <a class="btn btn-outline" href="#/gerance/paie">${icon('wallet')}Préparer la paie</a>
+            <a class="btn btn-ghost" href="#/tresorerie">Page Trésorerie ${icon('chev-r', 'ico-sm')}</a>
+          </div>
+        </section>
+        <section class="card">
+          <div class="card-h"><h2>${icon('activity')}Dernières écritures</h2></div>
+          <div class="card-b">${t.ledger.length ? html`<div class="table-wrap"><table class="table stack">
+            <thead><tr><th>Date</th><th>Libellé</th><th>Type</th><th class="num">Montant</th></tr></thead>
+            <tbody>${join(t.ledger.slice(0, 15), (e) => html`<tr>
+              <td class="small faint nowrap" data-label="Date">${fmtDateTime(e.created_at)}</td>
+              <td class="lead">${e.label}${e.actor ? html`<div class="xsmall faint">${e.actor.display_name}</div>` : ''}</td>
+              <td data-label="Type"><span class="badge plain">${TREASURY_KIND[e.kind] || e.kind}</span></td>
+              <td class="num ${e.amount >= 0 ? 'amount-pos' : 'amount-neg'}" data-label="Montant"><b>${signed(e.amount)}</b></td>
+            </tr>`)}</tbody></table></div>` : emptyState({ icon: 'coins', text: 'Aucune écriture.', small: true })}</div>
+        </section>
+      </div>
+      <section class="card">
+        <div class="card-h"><h2>${icon('scale')}Depuis le début</h2></div>
+        <div class="card-b"><dl class="kv">
+          <dt>Ventes</dt><dd class="amount-pos">${signed(tot.sales)}</dd>
+          <dt>Apports</dt><dd class="amount-pos">${signed(tot.contributions)}</dd>
+          <dt>Salaires</dt><dd class="amount-neg">${signed(-tot.salaries)}</dd>
+          <dt>Économie</dt><dd class="amount-neg">${signed(-tot.economy)}</dd>
+          <dt>Dépenses</dt><dd class="amount-neg">${signed(-tot.expenses)}</dd>
+          <dt>Ajustements</dt><dd>${signed(tot.adjustments)}</dd>
+        </dl>
+        <p class="xsmall faint mt">La réserve se règle dans <a class="gold" href="#/gerance/parametres">Paramètres</a>.</p></div>
+      </section>
+    </div>`);
+  bind(ctx.root, { op: () => openTreasuryModal(t.balance, ctx.refresh) });
+}
+
+// ───────────────────────── Ressources ─────────────────────────
+function openResourceModal(r, onDone) {
+  const cur = r ? r.icon : 'generic';
+  openModal({
+    title: r ? `Modifier : ${r.name}` : 'Nouvelle ressource',
+    icon: 'crate',
+    wide: true,
+    body: html`<div class="form">
+      <div class="form-row">
+        <div class="field"><label for="r-n">Nom</label><input class="input" id="r-n" name="name" maxlength="60" required value="${r ? r.name : ''}" placeholder="Ex. Cristal de chakra"></div>
+        <div class="field"><label for="r-r">Rareté</label><select class="select" id="r-r" name="rarity">${join(Object.entries(RARITY), ([k, l]) => html`<option value="${k}"${attr((r ? r.rarity : 'commun') === k, 'selected')}>${l}</option>`)}</select></div>
+      </div>
+      <div class="field"><span class="label">Icône</span>
+        <div class="icon-pick">${join(RESOURCE_ICONS, ([k, l]) => html`<label><input type="radio" name="icon" value="${k}"${attr(cur === k, 'checked')}><span>${resArt(k)}<small>${l}</small></span></label>`)}</div></div>
+      <div class="form-row three">
+        <div class="field"><label for="r-p">Prix de vente</label><div class="input-group"><input class="input num" id="r-p" name="price" type="number" min="0" step="1" inputmode="numeric" required data-num value="${r ? r.price : ''}"><span class="addon">${currency()}</span></div></div>
+        <div class="field"><label for="r-u">Unité</label><input class="input" id="r-u" name="unit" maxlength="20" value="${r ? r.unit : 'unité'}"></div>
+        <div class="field"><label for="r-s">Ordre d'affichage</label><input class="input num" id="r-s" name="sort" type="number" step="1" data-num value="${r ? r.sort_order : 0}"></div>
+      </div>
+      <div class="field"><label for="r-d">Description</label><textarea class="textarea" id="r-d" name="description" maxlength="500" style="min-height:70px">${r ? r.description : ''}</textarea></div>
+      <label class="switch"><input type="checkbox" name="active"${attr(!r || r.active, 'checked')}><span>Active : visible dans l'entrepôt, le butin et les ventes</span></label>
+    </div>`,
+    submit: r ? 'Enregistrer' : 'Ajouter',
+    onSubmit: async (f, v) => {
+      if (!v.name || v.name.length < 2) throw new Error('Donne un nom à la ressource.');
+      if (v.price == null || v.price < 0) throw new Error('Indique un prix de vente.');
+      await rpc('save_resource', {
+        p_id: r ? r.id : null, p_name: v.name, p_icon: v.icon || 'generic', p_rarity: v.rarity, p_price: Math.round(v.price),
+        p_unit: v.unit || 'unité', p_description: v.description || '', p_sort: Math.round(v.sort || 0), p_active: !!v.active,
+      });
+      toast(r ? 'Ressource mise à jour.' : 'Ressource ajoutée.');
+      await onDone();
+    },
+  });
+}
+
+function resourcesTab(d) {
+  return html`<section class="card">
+    <div class="card-h"><h2>${icon('crate')}Ressources et prix</h2><div class="row" style="gap:8px"><button class="btn btn-outline btn-sm" data-act="prices">${icon('coins', 'ico-sm')}Changer les prix</button><button class="btn btn-gold btn-sm" data-act="new-res">${icon('plus', 'ico-sm')}Nouvelle ressource</button></div></div>
+    <div class="card-b">
+      <p class="small muted" style="margin-bottom:12px">Le prix de vente sert à estimer le butin et pré-remplit les ventes. Une ressource avec un historique se désactive au lieu d'être supprimée.</p>
+      <div class="table-wrap"><table class="table stack">
+        <thead><tr><th>Ressource</th><th>Rareté</th><th class="num">Prix</th><th class="num">En stock</th><th>État</th><th></th></tr></thead>
+        <tbody>${join(d.resources, (r) => html`<tr${attr(!r.active, 'class', 'faint')}>
+          <td class="lead"><span class="row">${resArt(r.icon)}<span><b>${r.name}</b><span class="xsmall faint" style="display:block">par ${r.unit}</span></span></span></td>
+          <td data-label="Rareté">${rarityTag(r.rarity)}</td>
+          <td class="num" data-label="Prix"><b>${money(r.price)}</b></td>
+          <td class="num" data-label="En stock">${num(r.quantity)}</td>
+          <td data-label="État">${r.active ? html`<span class="badge good">Active</span>` : html`<span class="badge plain">Désactivée</span>`}</td>
+          <td class="actions"><button class="btn btn-ghost btn-xs" data-act="edit-res" data-id="${r.id}">${icon('edit', 'ico-sm')}Modifier</button>
+            <button class="btn btn-ghost btn-xs" data-act="del-res" data-id="${r.id}" aria-label="Supprimer ${r.name}">${icon('trash', 'ico-sm')}</button></td>
+        </tr>`)}</tbody></table></div>
+    </div>
+  </section>`;
+}
+
+// ───────────────────────── Paramètres ─────────────────────────
+const ZONES = ['Europe/Paris', 'Europe/Brussels', 'Europe/Zurich', 'Europe/Luxembourg', 'America/Montreal', 'America/Toronto',
+  'America/Martinique', 'America/Guadeloupe', 'America/Cayenne', 'Indian/Reunion', 'Indian/Mayotte', 'Pacific/Noumea',
+  'Pacific/Tahiti', 'Africa/Casablanca', 'Africa/Algiers', 'Africa/Tunis', 'Africa/Dakar', 'Africa/Abidjan', 'UTC'];
+const RATE_WORDS = ['', 'Décevant', 'Discret', 'Correct', 'Impliqué', 'Exemplaire'];
+
+function settingsTab(d) {
+  const s = d.settings;
+  const n = (name, label, value, { suffix, min = 0, hint } = {}) => html`<div class="field"><label for="s-${name}">${label}</label>
+    <div class="input-group"><input class="input num" id="s-${name}" name="${name}" type="number" min="${min}" step="1" inputmode="numeric" data-num required value="${value}" data-input="sim">${suffix ? html`<span class="addon">${suffix}</span>` : ''}</div>
+    ${hint ? html`<span class="hint">${hint}</span>` : ''}</div>`;
+  return html`<form class="grid g-main" data-form="settings" novalidate>
+    <div class="stack-lg">
+      <section class="card"><div class="card-h"><h2>${icon('flag')}Section</h2></div><div class="card-b form">
+        <div class="form-row">
+          <div class="field"><label for="s-name">Nom de la section</label><input class="input" id="s-name" name="section_name" maxlength="60" required value="${s.section_name}"></div>
+          <div class="field"><label for="s-cur">Monnaie</label><input class="input" id="s-cur" name="currency" maxlength="12" required value="${s.currency}"></div>
+        </div>
+        <div class="field"><label for="s-tz">Fuseau horaire</label><input class="input" id="s-tz" name="timezone" list="tz-list" required value="${s.timezone}">
+          <datalist id="tz-list">${join(ZONES, (z) => html`<option value="${z}"></option>`)}</datalist>
+          <span class="hint">Sert au tirage de l'expédition du jour et aux dates affichées.</span></div>
+      </section>
+      <section class="card"><div class="card-h"><h2>${icon('wallet')}Salaires</h2></div><div class="card-b form">
+        <p class="small muted">Salaire d'une participation = (base du rang + heures × taux horaire) × note de l'avis, puis les bonus coffre et chef d'expédition. Un absent touche 0.</p>
+        <div class="form-row three">
+          ${n('pay_mineure', 'Base Mineure', s.pay_mineure, { suffix: currency() })}
+          ${n('pay_majeure', 'Base Majeure', s.pay_majeure, { suffix: currency() })}
+          ${n('pay_legendaire', 'Base Légendaire', s.pay_legendaire, { suffix: currency() })}
+        </div>
+        <div class="form-row three">
+          ${n('pay_per_hour', "Par heure d'expédition", s.pay_per_hour, { suffix: `${currency()} / h`, hint: '0 : la durée ne compte pas.' })}
+          ${n('chest_bonus_pct', 'Bonus coffre ouvert', s.chest_bonus_pct, { suffix: '%' })}
+          ${n('leader_bonus_pct', "Bonus chef d'expédition", s.leader_bonus_pct, { suffix: '%' })}
+        </div>
+        <div class="field"><span class="label">Effet de l'avis du chef d'expédition (en % de la base)</span>
+          <div class="rate-grid">${join([1, 2, 3, 4, 5], (i) => html`<label><span class="row" style="gap:6px">${stars(i)}</span><span class="xsmall faint">${RATE_WORDS[i]}</span>
+            <span class="input-group"><input class="input num" name="rate_${i}" type="number" min="0" max="1000" step="1" data-num required value="${s[`rate_${i}`]}" data-input="sim" aria-label="Taux pour ${i} sur 5"><span class="addon">%</span></span></label>`)}</div>
+          <span class="hint">Sans avis, la participation compte comme 3 sur 5.</span></div>
+      </div></section>
+      <section class="card"><div class="card-h"><h2>${icon('coins')}Trésorerie, stock et tirage</h2></div><div class="card-b form">
+        <div class="form-row">
+          ${n('treasury_reserve', 'Réserve gardée à chaque paie', s.treasury_reserve, { suffix: currency(), hint: "Le surplus au-delà part à l'économie." })}
+          ${n('stock_alert', 'Alerte de stock bas', s.stock_alert, { suffix: 'unités', hint: 'Une ressource à ce niveau ou en dessous est signalée.' })}
+        </div>
+        <div class="field"><label for="s-dt">Rang de l'expédition du jour</label><select class="select" id="s-dt" name="daily_tier">
+          ${join([['mineure', 'Mineure'], ['majeure', 'Majeure'], ['legendaire', 'Légendaire']], ([k, l]) => html`<option value="${k}"${attr(s.daily_tier === k, 'selected')}>${l}</option>`)}</select></div>
+      </div></section>
+      <div><button class="btn btn-gold btn-lg" type="submit">${icon('check')}Enregistrer les paramètres</button></div>
+    </div>
+    <section class="card pay-summary">
+      <div class="card-h"><h2>${icon('scale')}Simulateur de salaire</h2></div>
+      <div class="card-b stack">
+        <div class="seg" role="group" aria-label="Rang">${join([['mineure', 'Mineure'], ['majeure', 'Majeure'], ['legendaire', 'Légendaire']], ([k, l]) => html`<button type="button" class="${k === 'majeure' ? 'on' : ''}" data-act="sim-tier" data-t="${k}">${l}</button>`)}</div>
+        <div class="form-row">
+          <div class="field"><label for="sim-m">Durée (min)</label><input class="input num" id="sim-m" type="number" min="0" step="5" value="90" data-input="sim" data-sim="minutes"></div>
+          <div class="field"><label for="sim-r">Avis</label><select class="select" id="sim-r" data-change="sim" data-sim="rating">${join([1, 2, 3, 4, 5], (i) => html`<option value="${i}"${attr(i === 4, 'selected')}>${i}/5 · ${RATE_WORDS[i]}</option>`)}</select></div>
+        </div>
+        <label class="check"><input type="checkbox" data-change="sim" data-sim="chest" checked><span>Coffre ouvert</span></label>
+        <label class="check"><input type="checkbox" data-change="sim" data-sim="leader"><span>Chef de l'expédition</span></label>
+        <div class="sim" data-sim-out></div>
+      </div>
+    </section>
+  </form>`;
+}
+
+function simulate(root, tier) {
+  const form = root.querySelector('form[data-form="settings"]');
+  const val = (k) => Number(form.querySelector(`[name="${k}"]`).value) || 0;
+  const s = {};
+  ['pay_mineure', 'pay_majeure', 'pay_legendaire', 'pay_per_hour', 'rate_1', 'rate_2', 'rate_3', 'rate_4', 'rate_5', 'chest_bonus_pct', 'leader_bonus_pct'].forEach((k) => { s[k] = val(k); });
+  const g = (k) => root.querySelector(`[data-sim="${k}"]`);
+  const minutes = Number(g('minutes').value) || 0;
+  const rating = Number(g('rating').value) || 3;
+  const chest = g('chest').checked;
+  const leader = g('leader').checked;
+  const base = tier === 'majeure' ? s.pay_majeure : tier === 'legendaire' ? s.pay_legendaire : s.pay_mineure;
+  const hourly = Math.round((s.pay_per_hour * minutes) / 60);
+  const total = payFor(s, { tier, minutes, chest, leader, absent: false, rating });
+  root.querySelector('[data-sim-out]').innerHTML = String(html`
+    <div class="line"><span>Base ${tier === 'legendaire' ? 'Légendaire' : tier === 'majeure' ? 'Majeure' : 'Mineure'}</span><b>${money(base)}</b></div>
+    ${s.pay_per_hour ? html`<div class="line"><span>Durée (${fmtDuration(minutes)})</span><b>+ ${money(hourly)}</b></div>` : ''}
+    <div class="line"><span>Avis ${rating}/5</span><b>× ${num(s[`rate_${rating}`])} %</b></div>
+    ${chest ? html`<div class="line"><span>Coffre ouvert</span><b>+ ${num(s.chest_bonus_pct)} %</b></div>` : ''}
+    ${leader ? html`<div class="line"><span>Chef d'expédition</span><b>+ ${num(s.leader_bonus_pct)} %</b></div>` : ''}
+    <div class="line total"><span>Salaire</span><b>${money(total)}</b></div>`);
+}
+
+// ───────────────────────── Journal ─────────────────────────
+const LOG_PAGE = 50;
+function logItems(log, scope, search, limit = LOG_PAGE) {
+  const s = search.trim().toLowerCase();
+  const items = log.filter((a) => (scope === 'tout' || a.scope === scope)
+    && (!s || `${a.actor ? a.actor.display_name : ''} ${a.summary}`.toLowerCase().includes(s)));
+  if (!items.length) return emptyState({ icon: 'scroll', text: 'Rien dans le journal pour ce filtre.', small: true });
+  const rest = items.length - limit;
+  return html`<ul class="feed">${join(items.slice(0, limit), (a) => html`<li>
+    ${avatar(a.actor, 'xs')}
+    <div><div class="txt"><b>${a.actor ? a.actor.display_name : 'Système'}</b> ${a.summary}${a.scope === 'gerance' ? html` <span class="badge plain" style="vertical-align:middle">Gérance</span>` : ''}</div>
+      <time datetime="${a.created_at}" title="${fmtDateTime(a.created_at)}">${fmtRel(a.created_at)}${a.link ? html` · <a class="gold" href="${a.link.startsWith('#/') ? a.link : '#/qg'}">Voir</a>` : ''}</time></div>
+  </li>`)}</ul>
+  ${rest > 0 ? html`<div class="center mt"><button class="btn btn-ghost btn-sm" data-act="lmore">${icon('chev-d', 'ico-sm')}Afficher ${Math.min(rest, LOG_PAGE)} entrées de plus (${rest} restantes)</button></div>` : ''}`;
+}
+
+// ───────────────────────── Système ─────────────────────────
+function heartbeatState(h) {
+  if (!h || !h.last_ping) return { cls: 'dead', text: 'Aucun signal reçu', help: "La tâche GitHub n'a encore jamais appelé la base. Vérifie qu'elle est activée sur la branche principale du dépôt (onglet Actions)." };
+  const age = (Date.now() - new Date(h.last_ping).getTime()) / 3600000;
+  if (age < 36) return { cls: '', text: 'Base éveillée', help: 'Le dernier signal date de moins de 36 heures : tout va bien.' };
+  if (age < 144) return { cls: 'late', text: 'Signal en retard', help: "Plus d'un jour sans signal. Regarde l'onglet Actions du dépôt GitHub : la tâche a peut-être échoué." };
+  return { cls: 'dead', text: 'Signal perdu', help: 'Plus de 6 jours sans signal : le projet risque la mise en pause. Relance la tâche depuis GitHub ou clique sur « Envoyer un signal ».' };
+}
+
+function systemTab(d) {
+  const h = d.heartbeat;
+  const st = heartbeatState(h);
+  return html`<div class="grid g-2">
+    <section class="card">
+      <div class="card-h"><h2>${icon('pulse')}Réveil automatique de Supabase</h2></div>
+      <div class="card-b stack">
+        <div class="heartbeat"><span class="beat ${st.cls}"></span><div><b>${st.text}</b><div class="small muted">${st.help}</div></div></div>
+        <dl class="kv">
+          <dt>Dernier signal</dt><dd>${h && h.last_ping ? `${fmtDateTime(h.last_ping)} (${fmtRel(h.last_ping)})` : 'Jamais'}</dd>
+          <dt>Signaux reçus</dt><dd>${num(h ? h.pings : 0)}</dd>
+          <dt>Dernière source</dt><dd>${h && h.source ? h.source : '?'}</dd>
+        </dl>
+        <p class="small muted">Supabase met en pause un projet gratuit après une semaine sans activité. La tâche GitHub « Supabase keep-alive » appelle la base tous les jours : tant que ce voyant reste vert, le projet ne s'endort pas.</p>
+        <div><button class="btn btn-outline btn-sm" data-act="ping">${icon('pulse', 'ico-sm')}Envoyer un signal maintenant</button></div>
+      </div>
+    </section>
+    <div class="stack-lg">
+      <section class="card">
+        <div class="card-h"><h2>${icon('link')}Connexion</h2></div>
+        <div class="card-b"><dl class="kv">
+          <dt>Projet Supabase</dt><dd class="mono small">${CONFIG.url.replace(/^https?:\/\//, '')}</dd>
+          <dt>Identifiants</dt><dd class="small">pseudo@${CONFIG.domain}</dd>
+          <dt>Comptes actifs</dt><dd>${num(d.members.filter((p) => p.status === 'actif').length)}</dd>
+          <dt>Ressources</dt><dd>${num(d.resources.length)}</dd>
+        </dl></div>
+      </section>
+      <section class="card">
+        <div class="card-h"><h2>${icon('list')}À faire</h2></div>
+        <div class="card-b"><dl class="kv">
+          <dt>Candidatures</dt><dd>${num(d.pending.length)}</dd>
+          <dt>Expéditions à clôturer</dt><dd>${num(d.counts.waiting_close)}</dd>
+          <dt>Participations à payer</dt><dd>${num(d.counts.unpaid)} · ${money(d.counts.unpaid_total)}</dd>
+        </dl></div>
+      </section>
+      <section class="card">
+        <div class="card-h"><h2>${icon('download')}Sauvegarde</h2></div>
+        <div class="card-b stack">
+          <p class="small muted">Télécharge un fichier JSON avec les membres, le stock, la trésorerie et le journal. À garder de côté de temps en temps.</p>
+          <div><button class="btn btn-ghost btn-sm" data-act="backup">${icon('download', 'ico-sm')}Télécharger la sauvegarde</button></div>
+        </div>
+      </section>
+    </div>
+  </div>`;
+}
+
+// ───────────────────────── Page ─────────────────────────
+export async function render(ctx) {
+  const tab = ctx.params[0] || 'membres';
+  ctx.setTitle(tab === 'membres' ? 'Gérance' : TABS.find((x) => x[0] === tab)[1], tab === 'membres' ? null : ['Gérance', '#/gerance']);
+  if (!isGerance()) {
+    ctx.root.innerHTML = String(html`<div class="lock-screen"><div class="lock-card">
+      <div class="padlock">${icon('crown')}</div><h2>Gérance</h2>
+      <p>Cette partie est réservée à la Gérance de la section.</p>
+      <div class="row-wrap" style="justify-content:center;margin-top:22px"><a class="btn btn-ghost" href="#/qg">Retour au QG</a></div>
+    </div></div>`);
+    return;
+  }
+  const d = await rpc('get_admin');
+  const badges = { membres: d.pending.length, paie: d.counts.unpaid_members ?? d.counts.unpaid };
+  ctx.root.innerHTML = String(html`
+    ${pageHead({ eyebrow: 'Direction', title: 'Gérance', desc: 'Candidatures, membres, paie, ressources et réglages de la section.' })}
+    <nav class="tabs" aria-label="Rubriques de la Gérance">${join(TABS, ([k, l, ic]) => html`<a href="${k === 'membres' ? '#/gerance' : `#/gerance/${k}`}" class="${k === tab ? 'on' : ''}"${attr(k === tab, 'aria-current', 'page')}>${icon(ic, 'ico-sm')}${l}${badges[k] ? html`<span class="n">${badges[k]}</span>` : ''}</a>`)}</nav>
+    <div data-tab>${tab === 'membres' ? membersTab(d) : tab === 'ressources' ? resourcesTab(d) : tab === 'parametres' ? settingsTab(d)
+      : tab === 'systeme' ? systemTab(d) : tab === 'journal' ? html`<section class="card"><div class="card-b">
+        <div class="toolbar"><div class="seg" role="group" aria-label="Filtrer le journal">${join([['tout', 'Tout'], ['section', 'Section'], ['gerance', 'Gérance']], ([k, l]) => html`<button class="${k === 'tout' ? 'on' : ''}" data-act="lfilter" data-f="${k}">${l}</button>`)}</div>
+          <label class="search"><span class="sr-only">Chercher dans le journal</span>${icon('search')}<input class="input" type="search" placeholder="Chercher dans le journal" data-input="lsearch"></label></div>
+        <div data-log>${logItems(d.log, 'tout', '')}</div></div></section>` : ''}</div>`);
+
+  if (tab === 'paie') { await payTab(ctx); return; }
+  if (tab === 'tresorerie') { await treasuryTab(ctx); return; }
+
+  const refresh = ctx.refresh;
+  // Membres
+  let mFilter = 'actif';
+  let mSearch = '';
+  const drawMembers = () => {
+    const body = ctx.root.querySelector('[data-members]');
+    if (!body) return;
+    const s = mSearch.trim().toLowerCase();
+    body.innerHTML = String(memberRows(d.members.filter((p) => (mFilter === 'tous' || p.status === mFilter)
+      && (!s || `${p.display_name} ${p.username} ${p.grade}`.toLowerCase().includes(s)))));
+  };
+  drawMembers();
+  // Journal
+  let lFilter = 'tout';
+  let lSearch = '';
+  let lLimit = LOG_PAGE;
+  const drawLog = () => { const box = ctx.root.querySelector('[data-log]'); if (box) box.innerHTML = String(logItems(d.log, lFilter, lSearch, lLimit)); };
+  // Paramètres
+  let simTier = 'majeure';
+  if (tab === 'parametres') simulate(ctx.root, simTier);
+  const findMember = (id) => d.members.find((p) => p.id === id);
+  const seg = (el) => el.parentElement.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === el));
+
+  bind(ctx.root, {
+    'form:approve': async (f, v) => {
+      const btn = f.querySelector('[type=submit]');
+      await busy(btn, async () => {
+        await rpc('approve_member', { p_user: f.dataset.id, p_branch: v.branch || null, p_role: v.role || 'membre', p_grade: v.grade || '' });
+        await refresh();
+      }, 'Candidature acceptée : le membre a accès au site.');
+    },
+    reject: async (el) => {
+      const p = d.pending.find((x) => x.id === el.dataset.id);
+      if (!(await confirmBox({ title: 'Refuser la candidature ?', text: `${p.display_name} ne pourra pas accéder au site. Tu peux revenir sur ce choix depuis la liste des membres (filtre Refusés).`, confirm: 'Refuser', danger: true }))) return;
+      await busy(el, async () => { await rpc('reject_member', { p_user: p.id }); await refresh(); }, 'Candidature refusée.');
+    },
+    mfilter: (el) => { mFilter = el.dataset.f; seg(el); drawMembers(); },
+    msearch: (el) => { mSearch = el.value; drawMembers(); },
+    'edit-member': (el) => openMemberModal(findMember(el.dataset.id), refresh),
+    pwd: (el) => openPasswordModal(findMember(el.dataset.id)),
+    'del-member': async (el) => {
+      const p = findMember(el.dataset.id);
+      if (!(await confirmBox({ title: `Supprimer le compte de ${p.display_name} ?`, text: "Le compte et ses connexions sont effacés. Ses participations passées restent dans l'historique, sous « Compte supprimé ». Pour garder sa fiche, passe-le plutôt en Ancien.", confirm: 'Supprimer définitivement', danger: true }))) return;
+      await busy(el, async () => { await rpc('delete_member', { p_user: p.id }); await refresh(); }, 'Compte supprimé.');
+    },
+    // Ressources
+    'new-res': () => openResourceModal(null, refresh),
+    prices: () => openPricesModal(d.resources.filter((r) => r.active), refresh),
+    'edit-res': (el) => openResourceModal(d.resources.find((r) => r.id === el.dataset.id), refresh),
+    'del-res': async (el) => {
+      const r = d.resources.find((x) => x.id === el.dataset.id);
+      if (!(await confirmBox({ title: `Supprimer ${r.name} ?`, text: "Possible seulement si elle n'a jamais servi. Sinon, désactive-la.", confirm: 'Supprimer', danger: true }))) return;
+      await busy(el, async () => { await rpc('delete_resource', { p_id: r.id }); await refresh(); }, 'Ressource supprimée.');
+    },
+    // Paramètres
+    sim: () => simulate(ctx.root, simTier),
+    'sim-tier': (el) => { simTier = el.dataset.t; seg(el); simulate(ctx.root, simTier); },
+    'form:settings': async (f, v) => {
+      const btn = f.querySelector('[type=submit]');
+      await busy(btn, async () => {
+        const keys = ['pay_mineure', 'pay_majeure', 'pay_legendaire', 'pay_per_hour', 'rate_1', 'rate_2', 'rate_3', 'rate_4', 'rate_5',
+          'chest_bonus_pct', 'leader_bonus_pct', 'treasury_reserve', 'stock_alert'];
+        const p = { section_name: v.section_name, currency: v.currency, timezone: v.timezone, daily_tier: v.daily_tier };
+        for (const k of keys) {
+          if (v[k] == null || Number.isNaN(v[k]) || v[k] < 0) throw new Error('Les montants et pourcentages doivent être des nombres positifs.');
+          p[k] = Math.round(v[k]);
+        }
+        if (!p.section_name || !p.currency) throw new Error('Le nom de la section et la monnaie sont obligatoires.');
+        await rpc('save_settings', { p });
+        Object.assign(state.settings, p);
+        await refreshMe();
+        await refresh();
+      }, 'Paramètres enregistrés.');
+    },
+    // Journal
+    lfilter: (el) => { lFilter = el.dataset.f; lLimit = LOG_PAGE; seg(el); drawLog(); },
+    lsearch: (el) => { lSearch = el.value; lLimit = LOG_PAGE; drawLog(); },
+    lmore: () => { lLimit += LOG_PAGE; drawLog(); },
+    // Système
+    ping: (el) => busy(el, async () => { await rpc('keep_alive', { p_source: 'site' }); await refresh(); }, 'Signal envoyé.'),
+    backup: (el) => busy(el, async () => {
+      const [stock, treasury] = await Promise.all([rpc('get_stock'), rpc('get_treasury')]);
+      const data = { exported_at: new Date().toISOString(), admin: d, stock, treasury };
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `sauvegarde-section-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    }, 'Sauvegarde téléchargée.'),
+  });
+}
+
+

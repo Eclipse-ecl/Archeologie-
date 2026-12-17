@@ -1,0 +1,113 @@
+# Section archéologique
+
+Registre en ligne de la section archéologique : expéditions, casiers des membres, entrepôt et ventes, trésorerie et salaires, pages des branches Arcanes, Vestiges, Rayonnement et Exploration.
+
+Le site est un ensemble de fichiers statiques hébergés sur GitHub Pages. Les données sont dans une base Supabase (offre gratuite).
+
+## Installation
+
+### 1. Préparer la base Supabase
+
+1. Ouvre le projet sur supabase.com, menu SQL Editor, puis New query.
+2. Colle tout le fichier `supabase/installation.sql` et clique sur Run.
+
+Le script se relance sans risque : il crée ce qui manque et met à jour les fonctions, sans toucher aux données.
+
+### 2. Couper la confirmation par e-mail
+
+Les comptes se créent avec un identifiant et un mot de passe. L'adresse e-mail est interne (`identifiant@archeologie.section`) et ne reçoit rien, donc Supabase ne doit pas attendre de confirmation :
+
+Authentication → Sign In / Providers → décoche « Confirm email » → Save.
+
+Sur certaines versions du tableau de bord, l'option se trouve dans le panneau Email de cette même page.
+
+### 3. Mettre le site en ligne
+
+Dans le dépôt GitHub : Settings → Pages → Build and deployment → Source : Deploy from a branch. Choisis la branche qui contient le site, le dossier `/ (root)`, puis Save. Une à deux minutes plus tard, le site répond à l'adresse https://eclipse-ecl.github.io/Archeologie-/.
+
+### 4. Créer le premier compte
+
+Le tout premier compte créé sur le site devient Gérance. Les suivants arrivent en attente : la Gérance les accepte dans Gérance → Membres en choisissant leur branche et leur rôle (membre ou chef).
+
+### 5. Remplir l'Atlas
+
+L'expédition du jour tire un lieu au hasard dans l'Atlas, qui est vide au départ. Ajoute quelques lieux (Atlas des lieux → Ajouter un lieu). Les membres d'Arcanes et d'Exploration peuvent le faire, comme la Gérance.
+
+## Empêcher Supabase de s'endormir
+
+Supabase met en pause un projet gratuit après une semaine sans activité. Le workflow `.github/workflows/supabase-keepalive.yml` appelle la base chaque matin, ce qui la garde active. Il lit l'adresse et la clé dans `js/config.js`.
+
+- GitHub ne lance les tâches programmées que depuis la branche par défaut du dépôt.
+- Pour vérifier tout de suite : onglet Actions → Supabase keep-alive → Run workflow.
+- Le voyant de Gérance → Système affiche le dernier signal reçu. Il passe à l'orange après un jour sans signal.
+- GitHub désactive les tâches programmées d'un dépôt resté 60 jours sans activité. Le workflow se réactive lui-même à chaque passage.
+
+Si le projet a quand même été mis en pause, il se relance depuis le tableau de bord Supabase (Restore project). Les données restent.
+
+## Fonctionnement
+
+### Rôles
+
+- Gérance : voit tout, accepte les membres, règle les paramètres, valide la paie.
+- Chef de branche : gère les expéditions de sa branche.
+- Membre : s'inscrit aux expéditions, consulte son casier et la page de sa branche.
+
+Une page de branche n'est ouverte qu'aux membres de la branche et à la Gérance. Cette règle est appliquée par la base elle-même (Row Level Security), pas seulement par l'affichage.
+
+### Expéditions
+
+1. Quelqu'un clique sur « Lancer une expédition » et choisit le palier : Mineure, Majeure ou Légendaire.
+2. Les membres cliquent sur « Je participe ».
+3. Le créateur démarre l'expédition puis la termine : le site calcule la durée.
+4. Il note ce qui a été rapporté et si le coffre a été ouvert, puis donne à chaque participant une note de 1 à 5 étoiles avec un commentaire.
+5. À la clôture, le butin entre dans l'entrepôt. Chaque casier reçoit l'expédition avec sa durée, ce qui a été rapporté, la note et le commentaire.
+
+### Expédition du jour
+
+Chaque jour, le premier qui clique sur « Tirer le lieu du jour » (au Quartier général) lance le tirage. Le lieu sort au hasard de l'Atlas, en évitant ceux des trois derniers jours, et toute la section est prévenue. Les énigmes du coffre se rangent dans le Codex, avec une réponse cachée qu'on dévoile d'un clic.
+
+### Entrepôt et ventes
+
+Ressources de départ : chakra métal, minerai de fer, titane, pépite d'or, charbon, résine et bois. Les prix de départ sont des exemples.
+
+Rayonnement et la Gérance :
+
+- changent les prix avec le bouton « Prix » (Entrepôt, page Rayonnement, ou Gérance → Ressources pour la Gérance). Chaque changement reste visible dans la carte « Prix de vente » ;
+- enregistrent une vente avec « Nouvelle vente » : les ressources sortent du stock et l'argent entre dans la trésorerie. La case « Vente hors entrepôt » enregistre une vente de ressources qui ne sont pas passées par le stock ;
+- retrouvent toutes les ventes dans la carte « Ce qui a été vendu ».
+
+La Gérance peut annuler une vente : le stock et la trésorerie reviennent comme avant.
+
+### Salaires
+
+Pour chaque participation :
+
+    salaire = (base du palier + tarif horaire × heures) × note × bonus coffre × bonus chef
+
+Valeurs de départ, toutes modifiables dans Gérance → Paramètres :
+
+- base : Mineure 200, Majeure 500, Légendaire 1 000 Ryō ;
+- tarif horaire : 0 (la durée ne compte pas tant qu'il reste à 0) ;
+- note : 25 % pour 1 étoile, 60 % pour 2, 100 % pour 3 (ou sans note), 125 % pour 4, 150 % pour 5 ;
+- coffre ouvert : +25 %, chef d'expédition : +20 % ;
+- participant marqué absent : 0.
+
+Dans Gérance → Paie, le site propose le montant de chaque membre (on peut le corriger) et la Gérance valide. Les salaires sortent de la trésorerie, les fiches de paie arrivent dans les casiers, et le surplus au-delà de la réserve part à l'économie si la case est cochée.
+
+### Autres pages
+
+Quartier général, Atlas des lieux, Codex des énigmes, Archives (les chroniques écrites par Vestiges), Statistiques, Trésorerie, Membres, Mon profil. La Gérance a aussi un journal de toutes les actions.
+
+## Mises à jour
+
+Après une mise à jour du site, relance `supabase/installation.sql` dans le SQL Editor.
+
+Pour changer de projet Supabase, remplace l'adresse et la clé publique dans `js/config.js` (Supabase → Project Settings → API Keys). La clé publique est faite pour être visible : ce sont les règles de la base qui protègent les données.
+
+## Organisation des fichiers
+
+- `index.html`, `css/`, `js/` : le site (une page par fichier dans `js/pages/`)
+- `supabase/installation.sql` : toute la base, à coller dans le SQL Editor
+- `vendor/` : copie locale de la bibliothèque Supabase
+- `assets/` : images et polices
+- `.github/workflows/supabase-keepalive.yml` : le signal quotidien
