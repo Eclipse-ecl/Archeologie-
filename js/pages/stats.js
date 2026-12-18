@@ -37,7 +37,7 @@ export async function render(ctx) {
       ${stat({ label: 'Expéditions menées', icon: 'compass', value: num(t.expeditions), sub: `${num(t.legendary)} légendaire${t.legendary > 1 ? 's' : ''}` })}
       ${stat({ label: 'Coffres ouverts', icon: 'chest', value: num(t.chests), sub: t.expeditions ? `${pct((t.chests / t.expeditions) * 100)} des expéditions` : 'Aucune expédition' })}
       ${stat({ label: 'Heures sur le terrain', icon: 'hourglass', value: hours(t.minutes), sub: 'Durée cumulée des expéditions' })}
-      ${stat({ label: 'Énigmes résolues', icon: 'key', value: `${num(t.riddles_solved)} / ${num(t.riddles)}`, sub: `${num(t.locations)} lieux dans l'Atlas` })}
+      ${stat({ label: 'Énigmes résolues', icon: 'key', value: `${num(t.riddles_solved)} / ${num(t.riddles)}`, sub: `Épreuves réussies : ${num(t.trials_done)} / ${num(t.trials)}` })}
       ${stat({ label: 'Butin rapporté', icon: 'gem', value: money(t.loot_value), sub: 'Valeur au prix actuel' })}
       ${stat({ label: 'Ventes encaissées', icon: 'receipt', value: money(t.sales) })}
       ${stat({ label: 'Salaires versés', icon: 'wallet', value: money(t.salaries), sub: out ? `${pct(share(t.salaries))} de l'argent distribué` : 'Aucune paie validée' })}

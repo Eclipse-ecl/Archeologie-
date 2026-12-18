@@ -13,7 +13,8 @@ const MEDALS = [
   { icon: 'sparkle', name: 'Légende vivante', desc: 'Une expédition légendaire', v: (s) => s.legendary, goal: 1, rib: '#9a6a1a' },
   { icon: 'chest', name: 'Ouvre-coffres', desc: '5 coffres ouverts', v: (s) => s.chests, goal: 5, rib: '#9a6a1a' },
   { icon: 'key', name: 'Esprit vif', desc: '10 énigmes résolues', v: (s) => s.riddles_solved, goal: 10, rib: '#1f8a78' },
-  { icon: 'dice', name: 'Fidèle au tirage', desc: '7 expéditions du jour', v: (s) => s.daily, goal: 7, rib: '#1f8a78' },
+  { icon: 'flame', name: 'Increvable', desc: '10 épreuves réussies', v: (s) => s.trials_done, goal: 10, rib: '#b8572a' },
+  { icon: 'dice', name: 'Fidèle au rendez-vous', desc: '7 expéditions du jour', v: (s) => s.daily, goal: 7, rib: '#1f8a78' },
   { icon: 'hourglass', name: 'Infatigable', desc: '24 h sur le terrain', v: (s) => s.minutes, goal: 1440, rib: '#b8572a' },
   { icon: 'feather', name: 'Plume des Vestiges', desc: '3 chroniques publiées', v: (s) => s.chronicles, goal: 3, rib: '#a83a55' },
   { icon: 'binoculars', name: 'Regard perçant', desc: '3 rapports de reconnaissance', v: (s) => s.reports, goal: 3, rib: '#b8572a' },
@@ -89,7 +90,7 @@ export async function render(ctx) {
     <div class="grid g-4">
       ${stat({ label: 'Expéditions', icon: 'compass', value: num(s.expeditions), sub: `${plural(s.led, 'menée', 'menées')} · ${plural(s.daily, 'du jour', 'du jour')}` })}
       ${stat({ label: 'Sur le terrain', icon: 'hourglass', value: html`${hours(s.minutes)}<small>h</small>`, sub: s.expeditions ? `En moyenne ${fmtDuration(Math.round(s.minutes / Math.max(1, s.expeditions)))} par sortie` : 'Temps cumulé des expéditions' })}
-      ${stat({ label: 'Coffres et énigmes', icon: 'chest', value: `${num(s.chests)} · ${num(s.riddles_solved)}`, sub: 'Coffres ouverts · énigmes résolues' })}
+      ${stat({ label: 'Coffres, énigmes, épreuves', icon: 'chest', value: `${num(s.chests)} · ${num(s.riddles_solved)} · ${num(s.trials_done)}`, sub: 'Ouverts · résolues · réussies' })}
       ${full ? stat({ label: 'Salaires reçus', icon: 'wallet', value: money(s.earned), sub: Number(s.unpaid) + Number(s.pending) ? `À venir : ${money(Number(s.unpaid) + Number(s.pending))}` : 'Rien en attente' })
         : stat({ label: 'Butin rapporté', icon: 'coins', value: money(s.loot_value), sub: 'Valeur des expéditions clôturées' })}
     </div>

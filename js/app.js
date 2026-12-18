@@ -25,7 +25,7 @@ const ROUTES = [
   { re: /^\/entrepot$/, page: 'stock', title: 'Entrepôt', nav: 'entrepot' },
   { re: /^\/tresorerie$/, page: 'treasury', title: 'Trésorerie', nav: 'tresorerie' },
   { re: /^\/atlas$/, page: 'atlas', title: 'Atlas des lieux', nav: 'atlas' },
-  { re: /^\/codex$/, page: 'codex', title: 'Codex des énigmes', nav: 'codex' },
+  { re: /^\/codex$/, page: 'codex', title: 'Énigmes et épreuves', nav: 'codex' },
   { re: /^\/archives$/, page: 'archives', title: 'Archives', nav: 'archives' },
   { re: new RegExp(`^/archives/ecrire(?:/${UUID})?$`), page: 'chronicle-edit', title: 'Écrire une chronique', nav: 'archives', parent: ['Archives', '#/archives'] },
   { re: new RegExp(`^/archives/${UUID}$`), page: 'chronicle', title: 'Chronique', nav: 'archives', parent: ['Archives', '#/archives'] },
@@ -263,7 +263,7 @@ function mountShell() {
       <div class="nav-label">Savoir</div>
       <nav class="nav">
         ${navLink('#/atlas', 'atlas', 'map', 'Atlas des lieux')}
-        ${navLink('#/codex', 'codex', 'key', 'Codex des énigmes')}
+        ${navLink('#/codex', 'codex', 'key', 'Énigmes et épreuves')}
         ${navLink('#/archives', 'archives', 'book', 'Archives')}
         ${navLink('#/stats', 'stats', 'chart', 'Statistiques')}
       </nav>

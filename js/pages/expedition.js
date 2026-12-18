@@ -1,12 +1,12 @@
-// Fiche d'une expédition : inscriptions, départ, retour, compte-rendu, butin, énigmes, avis, clôture.
+// Fiche d'une expédition : inscriptions, départ, retour, compte-rendu, butin, énigmes et épreuves, avis, clôture.
 import {
-  html, join, attr, rpc, q, sb, state, bind, money, num, fmtDate, fmtDateTime, fmtDuration, fmtDay, plural,
+  html, join, attr, rpc, state, bind, money, num, fmtDate, fmtDateTime, fmtDuration, fmtDay, plural,
   toast, busy, openModal, confirmBox, branchById, TIERS,
 } from '../core.js';
 import { icon, resArt, stars } from '../icons.js';
 import {
   tierBadge, statusBadge, branchTag, dangerMeter, who, avatar, steps, emptyState, starInput, wireStars,
-  difficulty, openEditExpeditionModal, memberSelect,
+  openEditExpeditionModal, memberSelect, riddleItem, riddleHandlers, spoilerKeys,
 } from '../ui.js';
 
 const RATING_WORDS = ['', 'Décevant', 'Discret', 'Correct', 'Impliqué', 'Exemplaire'];
@@ -56,7 +56,6 @@ export async function render(ctx) {
     if (['ouverte', 'en_cours'].includes(e.status)) actions.push(html`<button class="btn ${e.status === 'en_cours' ? 'btn-gold' : 'btn-outline'}" data-act="end">${icon('back')}Signaler le retour</button>`);
     if (['en_cours', 'terminee'].includes(e.status)) actions.push(html`<button class="btn ${e.status === 'terminee' ? 'btn-gold' : 'btn-outline'}" data-act="report">${icon('scroll')}Compte-rendu et butin</button>`);
     if (e.status === 'terminee') actions.push(html`<button class="btn btn-good" data-act="close">${icon('archive')}Clôturer et verser le butin</button>`);
-    if (e.kind === 'quotidienne' && e.status === 'ouverte') actions.push(html`<button class="btn btn-outline" data-act="redraw">${icon('dice')}Retirer un autre lieu</button>`);
     if (!locked) actions.push(html`<button class="btn btn-ghost" data-act="edit">${icon('edit')}Modifier</button>`);
     if (!locked) actions.push(html`<button class="btn btn-ghost" data-act="transfer">${icon('swap')}Passer le commandement</button>`);
     if (['ouverte', 'en_cours', 'terminee'].includes(e.status)) actions.push(html`<button class="btn btn-ghost" data-act="cancel">${icon('ban')}Annuler</button>`);
@@ -120,20 +119,15 @@ export async function render(ctx) {
     </div>
   </section>`;
 
-  // ── Énigmes ──
+  // ── Énigmes et épreuves ──
   const riddleCard = html`<section class="card">
-    <div class="card-h"><h2>${icon('key')}Énigmes du coffre</h2>
-      ${e.status !== 'annulee' ? html`<button class="btn btn-outline btn-sm" data-act="riddle-add">${icon('plus', 'ico-sm')}Noter une énigme</button>` : ''}</div>
+    <div class="card-h"><h2>${icon('key')}Énigmes et épreuves</h2>
+      ${e.status !== 'annulee' ? html`<div class="row-wrap">
+        <button class="btn btn-outline btn-sm" data-act="riddle-add" data-kind="enigme">${icon('plus', 'ico-sm')}Énigme</button>
+        <button class="btn btn-outline btn-sm" data-act="riddle-add" data-kind="epreuve">${icon('plus', 'ico-sm')}Épreuve</button></div>` : ''}</div>
     <div class="card-b stack">
-      ${riddles.length ? join(riddles, (r) => html`<article class="riddle${r.solved ? ' solved' : ''}">
-        <div class="between"><div class="row-wrap">${r.solved ? html`<span class="badge good">${icon('check', 'ico-sm')}Résolue${r.solver ? ` par ${r.solver.display_name}` : ''}</span>` : html`<span class="badge warn">${icon('question', 'ico-sm')}À résoudre</span>`}${difficulty(r.difficulty)}</div>
-          <div class="row">${r.can_edit ? html`<button class="btn btn-ghost btn-xs" data-act="riddle-toggle" data-id="${r.id}" data-solved="${r.solved}">${r.solved ? 'Rouvrir' : html`${icon('check', 'ico-sm')}Résolue`}</button>
-            <button class="btn btn-ghost btn-icon btn-xs" data-act="riddle-edit" data-id="${r.id}" aria-label="Modifier">${icon('edit', 'ico-sm')}</button>` : ''}
-            ${r.mine || ger ? html`<button class="btn btn-ghost btn-icon btn-xs" data-act="riddle-del" data-id="${r.id}" aria-label="Supprimer">${icon('trash', 'ico-sm')}</button>` : ''}</div></div>
-        <p class="q">${r.question}</p>
-        ${r.answer ? html`<div class="ans">Réponse : <span class="spoiler hide" data-act="reveal" tabindex="0" role="button">${r.answer}</span></div>` : ''}
-        ${r.notes ? html`<p class="small muted pre">${r.notes}</p>` : ''}
-      </article>`) : emptyState({ icon: 'key', title: 'Aucune énigme notée', text: "Note chaque énigme rencontrée et sa réponse : elles rejoignent le Codex pour les prochaines fois.", small: true })}
+      ${riddles.length ? join(riddles, (r) => riddleItem(r, { showPlace: false, canDelete: r.mine || ger }))
+        : emptyState({ icon: 'key', title: 'Rien de noté pour le moment', text: "Note chaque énigme et chaque épreuve rencontrées, avec leur solution : elles rejoignent la liste des énigmes et épreuves pour les prochaines fois.", small: true })}
     </div>
   </section>`;
 
@@ -245,14 +239,6 @@ export async function render(ctx) {
       if (!(await confirmBox({ title: "Annuler l'expédition ?", text: 'Elle sera retirée des casiers et ne comptera pas pour la paie. Les participants sont prévenus.', confirm: "Annuler l'expédition", danger: true }))) return;
       await busy(b, () => call('cancel_expedition', {}, 'Expédition annulée.'));
     },
-    redraw: async (b) => {
-      if (!(await confirmBox({ title: 'Retirer un autre lieu ?', icon: 'dice', text: 'Un nouveau lieu sera tiré au hasard. Les inscrits seront prévenus.', confirm: 'Nouveau tirage' }))) return;
-      await busy(b, async () => {
-        const name = await rpc('redraw_daily', { p_id: e.id });
-        toast(`Nouveau lieu : ${name}.`);
-        await refresh();
-      });
-    },
     edit: () => openEditExpeditionModal(e, refresh),
     transfer: () => {
       const options = parts.filter((p) => !p.is_leader && !p.absent);
@@ -291,26 +277,9 @@ export async function render(ctx) {
     },
     absent: (b) => busy(b, () => call('set_absent', { p_user: b.dataset.user, p_absent: b.dataset.absent !== 'true' })),
     rate: (b) => openRate(e, parts.find((x) => x.id === b.dataset.user), rules, refresh),
-    reveal: (el) => el.classList.toggle('hide'),
-    'riddle-add': () => openRiddle(e, null, parts, refresh),
-    'riddle-edit': (b) => openRiddle(e, riddles.find((r) => r.id === b.dataset.id), parts, refresh),
-    'riddle-toggle': (b) => busy(b, async () => {
-      const solved = b.dataset.solved !== 'true';
-      await q(sb.from('riddles').update({ solved, solved_by: solved ? me.id : null }).eq('id', b.dataset.id));
-      toast(solved ? 'Énigme marquée comme résolue.' : 'Énigme rouverte.');
-      await refresh();
-    }),
-    'riddle-del': async (b) => {
-      if (!(await confirmBox({ title: "Supprimer l'énigme ?", text: 'Elle disparaîtra aussi du Codex.', confirm: 'Supprimer', danger: true }))) return;
-      await busy(b, async () => {
-        await q(sb.from('riddles').delete().eq('id', b.dataset.id));
-        await refresh();
-      }, 'Énigme supprimée.');
-    },
+    ...riddleHandlers({ list: riddles, refresh, members: parts, expedition: e }),
   });
-  ctx.root.addEventListener('keydown', (ev) => {
-    if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches('.spoiler')) { ev.preventDefault(); ev.target.classList.toggle('hide'); }
-  });
+  spoilerKeys(ctx.root);
 }
 
 function openReport(e, data, refresh) {
@@ -399,45 +368,6 @@ function openRate(e, p, rules, refresh) {
       if (!rating) throw new Error('Choisis une note de 1 à 5 étoiles.');
       await rpc('rate_participant', { p_id: e.id, p_user: p.id, p_rating: rating, p_comment: d.comment || '' });
       toast(`Avis enregistré : ${p.display_name} est prévenu·e.`);
-      await refresh();
-    },
-  });
-}
-
-function openRiddle(e, r, parts, refresh) {
-  const me = state.me;
-  openModal({
-    title: r ? "Modifier l'énigme" : 'Noter une énigme',
-    icon: 'key',
-    wide: true,
-    body: html`<div class="form">
-      <div class="field"><label for="q-q">Énigme</label><textarea class="textarea" id="q-q" name="question" maxlength="3000" required placeholder="Recopie l'énigme telle qu'elle était écrite">${r ? r.question : ''}</textarea></div>
-      <div class="form-row">
-        <div class="field"><label for="q-a">Réponse</label><input class="input" id="q-a" name="answer" maxlength="500" value="${r ? r.answer : ''}" placeholder="Laisse vide si personne n'a trouvé"></div>
-        <div class="field"><label for="q-d">Difficulté</label><select class="select" id="q-d" name="difficulty">${join([1, 2, 3, 4, 5], (n) => html`<option value="${n}"${attr((r ? r.difficulty : 2) === n, 'selected')}>${n} / 5</option>`)}</select></div>
-      </div>
-      <div class="field"><label for="q-n">Notes</label><textarea class="textarea" id="q-n" name="notes" maxlength="2000" placeholder="Indices, fausses pistes, où l'énigme était gravée…">${r ? r.notes : ''}</textarea></div>
-      <div class="form-row">
-        <label class="check"><input type="checkbox" name="solved"${attr(r ? r.solved : false, 'checked')}><span><b>Résolue</b></span></label>
-        <div class="field"><label for="q-s">Résolue par</label>
-          <select class="select" id="q-s" name="solved_by"><option value="">Personne en particulier</option>
-            ${join(parts, (p) => html`<option value="${p.id}"${attr(r ? r.solved_by === p.id : p.id === me.id, 'selected')}>${p.display_name}</option>`)}</select></div>
-      </div>
-    </div>`,
-    submit: r ? 'Enregistrer' : "Ajouter l'énigme",
-    onSubmit: async (f, d) => {
-      if (!d.question || d.question.length < 2) throw new Error("Recopie l'énigme.");
-      const row = {
-        question: d.question,
-        answer: d.answer || '',
-        notes: d.notes || '',
-        difficulty: Number(d.difficulty) || 2,
-        solved: !!d.solved,
-        solved_by: d.solved ? d.solved_by || null : null,
-      };
-      if (r) await q(sb.from('riddles').update(row).eq('id', r.id));
-      else await q(sb.from('riddles').insert({ ...row, expedition_id: e.id, location_id: e.location_id || null }));
-      toast(r ? 'Énigme mise à jour.' : 'Énigme ajoutée au Codex.');
       await refresh();
     },
   });

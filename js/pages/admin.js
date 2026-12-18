@@ -550,7 +550,7 @@ function settingsTab(d) {
         </div>
         <div class="field"><label for="s-tz">Fuseau horaire</label><input class="input" id="s-tz" name="timezone" list="tz-list" required value="${s.timezone}">
           <datalist id="tz-list">${join(ZONES, (z) => html`<option value="${z}"></option>`)}</datalist>
-          <span class="hint">Sert au tirage de l'expédition du jour et aux dates affichées.</span></div>
+          <span class="hint">Fixe le jour de l'expédition du jour et les dates affichées.</span></div>
         <div class="field">
           <label class="switch"><input type="checkbox" name="planning_open"${attr(s.planning_open, 'checked')}><span>Tous les membres peuvent ajouter au planning</span></label>
           <span class="hint">Sinon, seuls la Gérance et les chefs de branche ajoutent des rendez-vous. Chacun peut toujours modifier ou annuler ce qu'il a ajouté.</span></div>
@@ -572,7 +572,7 @@ function settingsTab(d) {
             <span class="input-group"><input class="input num" name="rate_${i}" type="number" min="0" max="1000" step="1" data-num required value="${s[`rate_${i}`]}" data-input="sim" aria-label="Taux pour ${i} sur 5"><span class="addon">%</span></span></label>`)}</div>
           <span class="hint">Sans avis, la participation compte comme 3 sur 5.</span></div>
       </div></section>
-      <section class="card"><div class="card-h"><h2>${icon('coins')}Trésorerie, stock et tirage</h2></div><div class="card-b form">
+      <section class="card"><div class="card-h"><h2>${icon('coins')}Trésorerie, stock et expédition du jour</h2></div><div class="card-b form">
         <div class="form-row">
           ${n('treasury_reserve', 'Réserve gardée à chaque paie', s.treasury_reserve, { suffix: currency(), hint: "Le surplus au-delà part à l'économie." })}
           ${n('stock_alert', 'Alerte de stock bas', s.stock_alert, { suffix: 'unités', hint: 'Une ressource à ce niveau ou en dessous est signalée.' })}

@@ -1,7 +1,7 @@
 // Composants d'interface partagés entre les pages.
 import {
   html, raw, join, attr, state, branchById, money, num, fmtDate, fmtDateTime, fmtRel, fmtDuration, initials,
-  TIERS, STATUS, ROLES, DANGER, openModal, rpc, q, sb, toast, go, busy, toLocalInput, fromLocalInput,
+  TIERS, STATUS, ROLES, DANGER, openModal, confirmBox, rpc, q, sb, toast, go, busy, toLocalInput, fromLocalInput,
   isGerance, inBranch, branchesOf,
 } from './core.js';
 import { icon, stars, star, sealArt, ornament } from './icons.js';
@@ -169,7 +169,8 @@ export function expCard(e, { showJoin = true } = {}) {
         <span>${icon('clock', 'ico-sm')}${when}</span>
         ${e.duration_minutes != null && (e.status === 'terminee' || e.status === 'cloturee') ? html`<span>${icon('hourglass', 'ico-sm')}${fmtDuration(e.duration_minutes)}</span>` : ''}
         ${e.branch ? branchTag(e.branch, e.restricted ? `Réservée ${branchById(e.branch)?.name || ''}` : null) : ''}
-        ${e.riddles ? html`<span>${icon('key', 'ico-sm')}${e.riddles_solved}/${e.riddles} énigmes</span>` : ''}
+        ${e.riddles ? html`<span>${icon('key', 'ico-sm')}${e.riddles_solved}/${e.riddles} ${e.riddles > 1 ? 'énigmes' : 'énigme'}</span>` : ''}
+        ${e.trials ? html`<span>${icon('flame', 'ico-sm')}${e.trials_done}/${e.trials} ${e.trials > 1 ? 'épreuves' : 'épreuve'}</span>` : ''}
         ${e.chest_opened ? html`<span class="gold">${icon('chest', 'ico-sm')}Coffre ouvert</span>` : ''}
         ${e.loot_value ? html`<span>${icon('coins', 'ico-sm')}${money(e.loot_value)}</span>` : ''}
       </div>
@@ -299,9 +300,10 @@ function readExpeditionForm(d) {
   };
 }
 
-function wireLocation(dlg) {
-  const sel = dlg.querySelector('#f-loc');
+function wireLocation(dlg, selector = '#f-loc') {
+  const sel = dlg.querySelector(selector);
   const free = dlg.querySelector('[data-free-loc]');
+  if (!sel || !free) return;
   sel.addEventListener('change', () => {
     free.hidden = sel.value !== '__free';
     if (!free.hidden) free.querySelector('input').focus();
@@ -328,6 +330,51 @@ export async function openLaunchModal(preset = null) {
   });
 }
 
+// Expédition du jour : le lieu est tiré au sort en jeu, on le note ici pour prévenir la section.
+export async function openDailyLaunchModal() {
+  const locations = await loadLocations();
+  openModal({
+    title: "Lancer l'expédition du jour",
+    icon: 'compass',
+    body: html`<div class="form">
+      <p class="muted small">Note le lieu tiré au sort en jeu. Toute la section est prévenue et chacun peut s'inscrire.</p>
+      ${locations.length ? html`<div class="field">
+        <label for="d-loc">Lieu tiré au sort</label>
+        <select class="select" id="d-loc" name="location_id">
+          <option value="">Choisir le lieu</option>
+          ${join(locations, (l) => html`<option value="${l.id}">${l.name}${l.region ? ` (${l.region})` : ''}</option>`)}
+          <option value="__free">Autre lieu, pas encore dans l'Atlas</option>
+        </select>
+      </div>` : ''}
+      <div class="field" data-free-loc${attr(locations.length > 0, 'hidden')}>
+        <label for="d-locname">${locations.length ? 'Nom du lieu' : 'Lieu tiré au sort'}</label>
+        <input class="input" id="d-locname" name="location_name" maxlength="120" placeholder="Ex. Temple englouti">
+      </div>
+      <div class="field">
+        <label for="d-desc">Consignes (facultatif)</label>
+        <textarea class="textarea" id="d-desc" name="description" maxlength="4000" placeholder="Heure du départ, matériel, qui mène…"></textarea>
+      </div>
+    </div>`,
+    submit: "Lancer l'expédition du jour",
+    onMount: (dlg) => wireLocation(dlg, '#d-loc'),
+    onSubmit: async (form, d) => {
+      const free = !locations.length || d.location_id === '__free';
+      const name = String(d.location_name || '').trim();
+      if (!free && !d.location_id) throw new Error('Choisis le lieu tiré au sort en jeu.');
+      if (free && name.length < 2) throw new Error('Indique le lieu tiré au sort en jeu.');
+      const res = await rpc('launch_daily', {
+        p_location_id: free ? null : d.location_id,
+        p_location_name: free ? name : '',
+        p_description: d.description || '',
+      });
+      toast(res.existing
+        ? `L'expédition du jour était déjà lancée : ${res.location_name}.`
+        : `Expédition du jour lancée : ${res.location_name}. Toute la section est prévenue.`);
+      go(`#/expedition/${res.id}`);
+    },
+  });
+}
+
 export async function openEditExpeditionModal(e, onDone) {
   const locations = await loadLocations();
   openModal({
@@ -344,6 +391,166 @@ export async function openEditExpeditionModal(e, onDone) {
       toast('Expédition mise à jour.');
       if (onDone) await onDone();
     },
+  });
+}
+
+// ───────── Énigmes et épreuves ─────────
+export const RIDDLE_KINDS = {
+  enigme: {
+    label: 'Énigme', icon: 'key', done: 'Résolue', todo: 'Non résolue', by: 'Résolue par',
+    text: "Texte de l'énigme", textPh: "Recopie l'énigme telle qu'elle était écrite",
+    answer: 'Réponse', answerPh: "Laisse vide si personne n'a trouvé", reveal: 'Afficher la réponse',
+    titlePh: "Ex. L'énigme du gardien", notesPh: "Indices, fausses pistes, où l'énigme était gravée…",
+  },
+  epreuve: {
+    label: 'Épreuve', icon: 'flame', done: 'Réussie', todo: 'Pas encore réussie', by: 'Réussie par',
+    text: "Description de l'épreuve", textPh: "Ce qu'il faut faire, les règles, les dangers",
+    answer: 'Comment la réussir', answerPh: "La méthode qui a marché, ou laisse vide", reveal: 'Afficher la méthode',
+    titlePh: 'Ex. Le pont des murmures', notesPh: 'Pièges, conseils, qui est le mieux placé pour la passer…',
+  },
+};
+const kindOf = (r) => RIDDLE_KINDS[r && r.kind] || RIDDLE_KINDS.enigme;
+
+export function riddleItem(r, { showPlace = true, canDelete = false } = {}) {
+  const k = kindOf(r);
+  const trial = r.kind === 'epreuve';
+  return html`<article class="riddle${trial ? ' trial' : ''}${r.solved ? ' solved' : ''}">
+    <div class="between" style="align-items:flex-start">
+      <div class="row-wrap">
+        <span class="badge kind ${trial ? 'k-trial' : 'k-riddle'}">${icon(k.icon, 'ico-sm')}${k.label}</span>
+        ${r.solved ? html`<span class="badge good">${icon('check', 'ico-sm')}${k.done}${r.solver ? ` par ${r.solver.display_name}` : ''}</span>`
+          : html`<span class="badge warn">${icon('question', 'ico-sm')}${k.todo}</span>`}
+        ${difficulty(r.difficulty)}
+        ${showPlace && r.location_name ? html`<span class="badge plain">${icon('pin', 'ico-sm')}${r.location_name}</span>` : ''}
+        ${showPlace && r.expedition_id ? html`<a class="badge plain" href="#/expedition/${r.expedition_id}">${icon('compass', 'ico-sm')}Expédition n°${r.expedition_num}</a>` : ''}
+      </div>
+      <div class="row">
+        ${r.can_edit ? html`<button class="btn btn-ghost btn-xs" data-act="riddle-toggle" data-id="${r.id}">${r.solved ? 'Rouvrir' : html`${icon('check', 'ico-sm')}${k.done}`}</button>
+          <button class="btn btn-ghost btn-icon btn-xs" data-act="riddle-edit" data-id="${r.id}" aria-label="Modifier">${icon('edit', 'ico-sm')}</button>` : ''}
+        ${canDelete ? html`<button class="btn btn-ghost btn-icon btn-xs" data-act="riddle-del" data-id="${r.id}" aria-label="Supprimer">${icon('trash', 'ico-sm')}</button>` : ''}
+      </div>
+    </div>
+    ${r.title ? html`<h3 class="r-title">${r.title}</h3>` : ''}
+    <p class="q">${r.question}</p>
+    ${r.answer ? html`<div class="ans">${k.answer} : <span class="spoiler hide" data-act="reveal" data-label="${k.reveal}" tabindex="0" role="button">${r.answer}</span></div>`
+      : html`<div class="ans faint">${trial ? 'Pas encore de méthode notée.' : 'Pas encore de réponse notée.'}</div>`}
+    ${r.notes ? html`<p class="small muted pre">${r.notes}</p>` : ''}
+    ${r.created_at ? html`<div class="xsmall faint">Notée ${r.author ? `par ${r.author.display_name} ` : ''}le ${fmtDate(r.created_at)}</div>` : ''}
+  </article>`;
+}
+
+// expedition : l'énigme ou l'épreuve est notée pendant cette expédition (son lieu est celui de l'expédition).
+export function openRiddleModal({ entry: r = null, kind = 'enigme', expedition = null, locations = [], members = [], onDone } = {}) {
+  const me = state.me;
+  const k0 = (r && r.kind) || (kind === 'epreuve' ? 'epreuve' : 'enigme');
+  const linkedNum = expedition ? expedition.num : r && r.expedition_id ? r.expedition_num : null;
+  const solver = r ? r.solved_by : members.some((m) => m.id === me.id) ? me.id : '';
+  openModal({
+    title: r ? `Modifier ${k0 === 'epreuve' ? "l'épreuve" : "l'énigme"}` : 'Ajouter une énigme ou une épreuve',
+    icon: kindOf({ kind: k0 }).icon,
+    wide: true,
+    body: html`<div class="form">
+      <div class="field"><span class="label">Type</span>
+        <div class="choice-grid two">
+          <label class="choice"><input type="radio" name="kind" value="enigme"${attr(k0 === 'enigme', 'checked')}>
+            <span class="c-title">${icon('key', 'ico-sm')} Énigme</span><span class="c-sub">Une question à résoudre</span></label>
+          <label class="choice"><input type="radio" name="kind" value="epreuve"${attr(k0 === 'epreuve', 'checked')}>
+            <span class="c-title">${icon('flame', 'ico-sm')} Épreuve</span><span class="c-sub">Un obstacle, un combat, un défi à passer</span></label>
+        </div>
+      </div>
+      <div class="field"><label for="r-t">Nom <span class="faint" data-k="opt">(facultatif)</span></label>
+        <input class="input" id="r-t" name="title" maxlength="120" value="${r ? r.title : ''}"></div>
+      <div class="field"><label for="r-q" data-k="text"></label>
+        <textarea class="textarea" id="r-q" name="question" maxlength="3000" required>${r ? r.question : ''}</textarea></div>
+      <div class="field"><label for="r-a" data-k="answer"></label>
+        <textarea class="textarea" id="r-a" name="answer" maxlength="2000" rows="2">${r ? r.answer : ''}</textarea></div>
+      <div class="form-row">
+        <div class="field"><label for="r-l">Lieu</label>
+          ${linkedNum ? html`<input class="input" id="r-l" value="${(expedition && expedition.location_name) || (r && r.location_name) || 'Lieu non précisé'}" disabled>
+            <span class="hint">Lieu de l'expédition n°${linkedNum}.</span>`
+          : html`<select class="select" id="r-l" name="location_id"><option value="">Lieu inconnu</option>
+            ${join(locations, (l) => html`<option value="${l.id}"${attr(r ? r.location_id === l.id : false, 'selected')}>${l.name}</option>`)}</select>`}</div>
+        <div class="field"><label for="r-d">Difficulté</label><select class="select" id="r-d" name="difficulty">
+          ${join([1, 2, 3, 4, 5], (n) => html`<option value="${n}"${attr((r ? r.difficulty : 2) === n, 'selected')}>${n} / 5</option>`)}</select></div>
+      </div>
+      <div class="form-row">
+        <label class="check" style="align-self:end;padding-bottom:10px"><input type="checkbox" name="solved"${attr(r ? r.solved : false, 'checked')}><span><b data-k="done"></b></span></label>
+        <div class="field"><label for="r-s" data-k="by"></label>
+          <select class="select" id="r-s" name="solved_by"><option value="">Personne en particulier</option>
+            ${join(members, (m) => html`<option value="${m.id}"${attr(solver === m.id, 'selected')}>${m.display_name}</option>`)}</select></div>
+      </div>
+      <div class="field"><label for="r-n">Notes</label><textarea class="textarea" id="r-n" name="notes" maxlength="2000">${r ? r.notes : ''}</textarea></div>
+    </div>`,
+    submit: r ? 'Enregistrer' : 'Ajouter à la liste',
+    onMount: (dlg) => {
+      const apply = () => {
+        const k = kindOf({ kind: dlg.querySelector('input[name="kind"]:checked')?.value });
+        const set = (key, text) => dlg.querySelectorAll(`[data-k="${key}"]`).forEach((el) => { el.textContent = text; });
+        set('text', k.text); set('answer', k.answer); set('done', k.done); set('by', k.by);
+        set('opt', k === RIDDLE_KINDS.epreuve ? '' : '(facultatif)');
+        dlg.querySelector('#r-t').placeholder = k.titlePh;
+        dlg.querySelector('#r-q').placeholder = k.textPh;
+        dlg.querySelector('#r-a').placeholder = k.answerPh;
+        dlg.querySelector('#r-n').placeholder = k.notesPh;
+      };
+      dlg.querySelectorAll('input[name="kind"]').forEach((x) => x.addEventListener('change', apply));
+      apply();
+    },
+    onSubmit: async (f, d) => {
+      const kind2 = d.kind === 'epreuve' ? 'epreuve' : 'enigme';
+      const trial = kind2 === 'epreuve';
+      const title = String(d.title || '').trim();
+      if (trial && title.length < 2) throw new Error("Donne un nom à l'épreuve.");
+      if (!d.question || String(d.question).trim().length < 2) throw new Error(trial ? "Décris l'épreuve." : "Recopie l'énigme.");
+      const row = {
+        kind: kind2, title, question: d.question, answer: d.answer || '', notes: d.notes || '',
+        difficulty: Number(d.difficulty) || 2, solved: !!d.solved, solved_by: d.solved ? d.solved_by || null : null,
+      };
+      if (!linkedNum) row.location_id = d.location_id || null;
+      if (r) await q(sb.from('riddles').update(row).eq('id', r.id));
+      else if (expedition) await q(sb.from('riddles').insert({ ...row, expedition_id: expedition.id, location_id: expedition.location_id || null }));
+      else await q(sb.from('riddles').insert(row));
+      const word = trial ? 'Épreuve' : 'Énigme';
+      toast(r ? `${word} mise à jour.` : `${word} ajoutée à la liste des énigmes et épreuves.`);
+      if (onDone) await onDone();
+    },
+  });
+}
+
+// Actions des cartes d'énigme et d'épreuve (liste complète ou page d'une expédition).
+export function riddleHandlers({ list, refresh, locations = [], members = [], expedition = null }) {
+  const find = (id) => list.find((r) => r.id === id);
+  return {
+    reveal: (el) => el.classList.toggle('hide'),
+    'riddle-add': (el) => openRiddleModal({ kind: el.dataset.kind, expedition, locations, members, onDone: refresh }),
+    'riddle-edit': (el) => openRiddleModal({ entry: find(el.dataset.id), expedition, locations, members, onDone: refresh }),
+    'riddle-toggle': (el) => busy(el, async () => {
+      const r = find(el.dataset.id);
+      const solved = !r.solved;
+      await q(sb.from('riddles').update({ solved, solved_by: solved ? state.me.id : null }).eq('id', r.id));
+      const k = kindOf(r);
+      toast(solved ? `${k.label} marquée comme ${k.done.toLowerCase()}.` : `${k.label} rouverte.`);
+      await refresh();
+    }),
+    'riddle-del': async (el) => {
+      const r = find(el.dataset.id);
+      const trial = r.kind === 'epreuve';
+      const ok = await confirmBox({
+        title: trial ? "Supprimer l'épreuve ?" : "Supprimer l'énigme ?",
+        text: r.expedition_id || expedition ? 'Elle disparaîtra de la liste et de son expédition.' : 'Elle disparaîtra de la liste.',
+        confirm: 'Supprimer', danger: true,
+      });
+      if (!ok) return;
+      await busy(el, async () => { await q(sb.from('riddles').delete().eq('id', r.id)); await refresh(); },
+        trial ? 'Épreuve supprimée.' : 'Énigme supprimée.');
+    },
+  };
+}
+
+// Les réponses cachées s'ouvrent aussi au clavier.
+export function spoilerKeys(root) {
+  root.addEventListener('keydown', (ev) => {
+    if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches('.spoiler')) { ev.preventDefault(); ev.target.classList.toggle('hide'); }
   });
 }
 

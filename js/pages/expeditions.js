@@ -16,7 +16,7 @@ const EMPTY = {
   actives: ['Aucune expédition en cours', "Lance-en une : elle s'affichera ici et dans les casiers des participants."],
   retour: ['Aucune expédition à clôturer', 'Les expéditions rentrées attendent ici leur compte-rendu et leur clôture.'],
   cloturees: ['Aucune expédition clôturée', "Une expédition clôturée a versé son butin dans l'entrepôt."],
-  quotidiennes: ["Pas encore d'expédition du jour", 'Le tirage quotidien se fait depuis le Quartier général.'],
+  quotidiennes: ["Pas encore d'expédition du jour", "Le lieu est tiré au sort en jeu, puis l'expédition du jour se lance depuis le Quartier général."],
   miennes: ["Tu n'as encore participé à rien", 'Inscris-toi à une expédition : elle sera rangée dans ton casier.'],
   annulees: ['Aucune expédition annulée', ''],
   toutes: ['Aucune expédition', 'Le registre est vide pour le moment.'],

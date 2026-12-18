@@ -29,7 +29,7 @@ Le tout premier compte créé sur le site devient Gérance. Les suivants arriven
 
 ### 5. Remplir l'Atlas
 
-L'expédition du jour tire un lieu au hasard dans l'Atlas, qui est vide au départ. Ajoute quelques lieux (Atlas des lieux → Ajouter un lieu). Les membres d'Arcanes et d'Exploration peuvent le faire, comme la Gérance.
+L'Atlas est la liste des lieux connus de la section. Il est vide au départ : ajoute les lieux déjà connus (Atlas des lieux → Ajouter un lieu). Les membres d'Arcanes et d'Exploration peuvent le faire, comme la Gérance. Un lieu absent de l'Atlas peut quand même servir, en saisie libre.
 
 ## Empêcher Supabase de s'endormir
 
@@ -66,7 +66,11 @@ Une page de branche n'est ouverte qu'aux membres de la branche et à la Gérance
 
 ### Expédition du jour
 
-Chaque jour, le premier qui clique sur « Tirer le lieu du jour » (au Quartier général) lance le tirage. Le lieu sort au hasard de l'Atlas, en évitant ceux des trois derniers jours, et toute la section est prévenue. Les énigmes du coffre se rangent dans le Codex, avec une réponse cachée qu'on dévoile d'un clic.
+Le lieu du jour est tiré au sort en jeu. Ensuite, quelqu'un clique sur « Lancer l'expédition du jour » au Quartier général et choisit ce lieu dans l'Atlas, ou tape son nom s'il n'y est pas encore. Toute la section est prévenue et chacun peut s'inscrire. Il n'y a qu'une expédition du jour par jour : si deux personnes la lancent en même temps, la seconde arrive sur celle de la première. Si le lieu change après coup (bouton « Modifier » de l'expédition), les inscrits sont prévenus.
+
+### Énigmes et épreuves
+
+La page Énigmes et épreuves est la liste que la section complète au fur et à mesure. Une énigme a son texte et sa réponse. Une épreuve (un obstacle ou un combat, par exemple) a un nom et une description. On y note aussi la façon de la réussir. Les deux ont un lieu, une difficulté de 1 à 5, des notes, et peuvent être marquées résolue ou réussie, avec le nom de la personne. Les réponses restent cachées jusqu'au clic. Ce qu'on note pendant une expédition (carte « Énigmes et épreuves » de l'expédition) arrive aussi dans la liste. Tout membre actif peut ajouter. L'auteur, la Gérance, Arcanes et le chef de l'expédition peuvent modifier. L'auteur et la Gérance peuvent supprimer.
 
 ### Planning
 
@@ -112,7 +116,7 @@ Dans Gérance → Paie, le site propose le montant de chaque membre (on peut le 
 
 ### Autres pages
 
-Quartier général, Planning, Atlas des lieux, Codex des énigmes, Archives (les chroniques écrites par Vestiges), Statistiques, Trésorerie, Membres, Mon profil. La Gérance a aussi un journal de toutes les actions.
+Quartier général, Planning, Atlas des lieux, Énigmes et épreuves, Archives (les chroniques écrites par Vestiges), Statistiques, Trésorerie, Membres, Mon profil. La Gérance a aussi un journal de toutes les actions.
 
 ## Mises à jour
 

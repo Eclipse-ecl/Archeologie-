@@ -1,4 +1,4 @@
-// Atlas : lieux d'expédition (tirage quotidien), danger, visites, rapports d'éclaireurs.
+// Atlas : lieux d'expédition connus, danger, visites, énigmes et épreuves, rapports d'éclaireurs.
 import {
   html, join, attr, rpc, q, sb, bind, num, currency, fmtDate, fmtRel, plural, toast, busy, openModal, confirmBox,
   DANGER,
@@ -20,17 +20,14 @@ export function openLocationModal(l, onDone) {
         <div class="field"><label for="l-n">Nom du lieu</label><input class="input" id="l-n" name="name" maxlength="80" required value="${l ? l.name : ''}" placeholder="Ex. Temple englouti"></div>
         <div class="field"><label for="l-r">Région</label><input class="input" id="l-r" name="region" maxlength="80" value="${l ? l.region : ''}" placeholder="Ex. Pays du Feu, côte est"></div>
       </div>
-      <div class="form-row">
-        <div class="field"><label>Danger</label>${dangerSelect(l ? l.danger : 2)}</div>
-        <label class="check" style="align-self:end;padding-bottom:10px"><input type="checkbox" name="in_draw"${attr(l ? l.in_draw : true, 'checked')}><span><b>Dans le tirage quotidien</b><br>Peut être tiré au sort pour l'expédition du jour.</span></label>
-      </div>
+      <div class="field"><label>Danger</label>${dangerSelect(l ? l.danger : 2)}</div>
       <div class="field"><label for="l-d">Description</label><textarea class="textarea" id="l-d" name="description" maxlength="3000" placeholder="À quoi ressemble le lieu, comment y aller…">${l ? l.description : ''}</textarea></div>
       <div class="field"><label for="l-x">Notes pour les équipes</label><textarea class="textarea" id="l-x" name="notes" maxlength="3000" placeholder="Pièges connus, accès au coffre, conseils…">${l ? l.notes : ''}</textarea></div>
     </div>`,
     submit: l ? 'Enregistrer' : 'Ajouter le lieu',
     onSubmit: async (f, d) => {
       if (!d.name || d.name.length < 2) throw new Error('Donne un nom au lieu.');
-      const row = { name: d.name, region: d.region || '', danger: Number(d.danger) || 2, in_draw: !!d.in_draw, description: d.description || '', notes: d.notes || '' };
+      const row = { name: d.name, region: d.region || '', danger: Number(d.danger) || 2, description: d.description || '', notes: d.notes || '' };
       if (l) await q(sb.from('locations').update(row).eq('id', l.id));
       else await q(sb.from('locations').insert(row));
       toast(l ? 'Lieu mis à jour.' : "Lieu ajouté à l'Atlas.");
@@ -70,23 +67,21 @@ export function openReportModal(locations, preset, onDone, report) {
 export async function render(ctx) {
   const d = await rpc('get_atlas');
   const locs = d.locations;
-  let filter = 'tous';
   let sort = 'nom';
   let search = '';
 
   const card = (l, i) => {
     const last = l.reports && l.reports[0];
-    return html`<article class="place-card${l.in_draw ? '' : ' off'}" style="--bx:${(i * 37) % 100}%;--by:${(i * 53) % 100}%">
-      <div class="between" style="align-items:flex-start">
-        <div style="min-width:0"><h3>${l.name}</h3>${l.region ? html`<div class="region">${icon('pin', 'ico-sm')} ${l.region}</div>` : ''}</div>
-        ${l.in_draw ? html`<span class="badge gold">${icon('dice', 'ico-sm')}Tirage</span>` : html`<span class="badge plain">Hors tirage</span>`}
-      </div>
+    const found = Number(l.riddles || 0) + Number(l.trials || 0);
+    return html`<article class="place-card" style="--bx:${(i * 37) % 100}%;--by:${(i * 53) % 100}%">
+      <div style="min-width:0"><h3>${l.name}</h3>${l.region ? html`<div class="region">${icon('pin', 'ico-sm')} ${l.region}</div>` : ''}</div>
       ${dangerMeter(l.danger)}
       ${l.description ? html`<p class="desc">${l.description}</p>` : ''}
       <div class="nums">
         <div><b>${num(l.visits)}</b><span>visites</span></div>
         <div><b>${num(l.chests)}</b><span>coffres</span></div>
         <div><b>${num(l.riddles)}</b><span>énigmes</span></div>
+        <div><b>${num(l.trials)}</b><span>épreuves</span></div>
         <div><b>${num(l.value)}</b><span>butin (${currency()})</span></div>
       </div>
       ${l.notes ? html`<details class="fold"><summary>${icon('info', 'ico-sm')}<span class="small">Notes pour les équipes</span>${icon('chev-r', 'ico-sm chev')}</summary><div class="fold-b small muted pre">${l.notes}</div></details>` : ''}
@@ -94,16 +89,16 @@ export async function render(ctx) {
       <div class="xsmall faint">${l.last_visit ? `Dernière visite le ${fmtDate(l.last_visit)}` : 'Jamais visité'}${l.author ? ` · ajouté par ${l.author.display_name}` : ''}</div>
       <div class="row-wrap">
         <button class="btn btn-outline btn-xs" data-act="launch" data-id="${l.id}">${icon('compass', 'ico-sm')}Expédition ici</button>
+        ${found ? html`<a class="btn btn-ghost btn-xs" href="#/codex?lieu=${l.id}">${icon('key', 'ico-sm')}Énigmes et épreuves</a>` : ''}
         ${d.can_report ? html`<button class="btn btn-ghost btn-xs" data-act="report" data-id="${l.id}">${icon('binoculars', 'ico-sm')}Rapport</button>` : ''}
-        ${d.can_edit ? html`<button class="btn btn-ghost btn-xs" data-act="edit" data-id="${l.id}">${icon('edit', 'ico-sm')}Modifier</button>
-          <button class="btn btn-ghost btn-xs" data-act="toggle" data-id="${l.id}">${l.in_draw ? 'Retirer du tirage' : 'Mettre au tirage'}</button>` : ''}
+        ${d.can_edit ? html`<button class="btn btn-ghost btn-xs" data-act="edit" data-id="${l.id}">${icon('edit', 'ico-sm')}Modifier</button>` : ''}
         ${d.can_delete ? html`<button class="btn btn-ghost btn-icon btn-xs" data-act="del" data-id="${l.id}" aria-label="Supprimer">${icon('trash', 'ico-sm')}</button>` : ''}
       </div>
     </article>`;
   };
 
   const list = () => {
-    let items = locs.filter((l) => (filter === 'tous' ? true : filter === 'tirage' ? l.in_draw : !l.in_draw));
+    let items = locs;
     const s = search.toLowerCase();
     if (s) items = items.filter((l) => `${l.name} ${l.region} ${l.description}`.toLowerCase().includes(s));
     const by = {
@@ -116,28 +111,22 @@ export async function render(ctx) {
     return items.length ? html`<div class="atlas-grid">${join(items, card)}</div>`
       : html`<div class="card"><div class="card-b">${emptyState({
         icon: 'map', title: locs.length ? 'Aucun lieu ici' : "L'Atlas est vide",
-        text: locs.length ? 'Change de filtre ou de recherche.' : "Ajoute les lieux d'expédition connus : le tirage de l'expédition du jour choisira parmi eux.",
+        text: locs.length ? "Aucun lieu ne correspond à ta recherche." : "Ajoute les lieux d'expédition connus. Pour lancer l'expédition du jour, on choisit ici le lieu tiré au sort en jeu.",
         action: d.can_edit && !locs.length ? html`<button class="btn btn-gold" data-act="add">${icon('plus')}Ajouter un lieu</button>` : '',
       })}</div></div>`;
   };
 
-  const inDraw = locs.filter((l) => l.in_draw).length;
   ctx.root.innerHTML = String(html`
     ${pageHead({
       icon: 'map',
       eyebrow: 'Cartographie',
       title: 'Atlas des lieux',
-      desc: `Les lieux d'expédition connus de la section. ${plural(inDraw, 'lieu peut', 'lieux peuvent')} être tirés au sort pour l'expédition du jour.`,
+      desc: `${plural(locs.length, "lieu d'expédition connu", "lieux d'expédition connus")} de la section. Le lieu du jour est tiré au sort en jeu, puis choisi dans cette liste pour lancer l'expédition.`,
       actions: html`${d.can_edit ? html`<button class="btn btn-gold" data-act="add">${icon('plus')}Ajouter un lieu</button>` : ''}
         ${d.can_report ? html`<button class="btn btn-outline" data-act="report">${icon('binoculars')}Rapport d'éclaireur</button>` : ''}`,
     })}
     ${!d.can_edit ? html`<div class="notice" style="margin-bottom:18px">${icon('info')}<div>Les branches <b>Arcanes</b> et <b>Exploration</b> ajoutent et modifient les lieux. Exploration dépose les rapports de reconnaissance.</div></div>` : ''}
     <div class="toolbar">
-      <div class="seg">
-        <button class="on" data-act="f" data-f="tous">Tous <span class="n">${locs.length}</span></button>
-        <button data-act="f" data-f="tirage">Dans le tirage <span class="n">${inDraw}</span></button>
-        <button data-act="f" data-f="hors">Hors tirage <span class="n">${locs.length - inDraw}</span></button>
-      </div>
       <label class="search"><span class="sr-only">Rechercher</span>${icon('search')}<input class="input" type="search" placeholder="Nom, région…" data-input="search"></label>
       <label class="row"><span class="small faint">Trier</span><select class="select input-sm" style="width:auto" data-change="sort">
         <option value="nom">Nom</option><option value="danger">Danger</option><option value="visites">Visites</option><option value="butin">Butin</option></select></label>
@@ -149,19 +138,12 @@ export async function render(ctx) {
   const refresh = ctx.refresh;
   const byId = (id) => locs.find((l) => l.id === id);
   bind(ctx.root, {
-    f: (el) => { filter = el.dataset.f; ctx.root.querySelectorAll('[data-act="f"]').forEach((x) => x.classList.toggle('on', x === el)); redraw(); },
     search: (el) => { search = el.value.trim(); redraw(); },
     sort: (el) => { sort = el.value; redraw(); },
     add: () => openLocationModal(null, refresh),
     edit: (el) => openLocationModal(byId(el.dataset.id), refresh),
     report: (el) => openReportModal(locs, el.dataset.id, refresh),
     launch: (el) => openLaunchModal({ location_id: el.dataset.id }),
-    toggle: (el) => busy(el, async () => {
-      const l = byId(el.dataset.id);
-      await q(sb.from('locations').update({ in_draw: !l.in_draw }).eq('id', l.id));
-      toast(l.in_draw ? `${l.name} est retiré du tirage.` : `${l.name} entre dans le tirage.`);
-      await refresh();
-    }),
     del: async (el) => {
       const l = byId(el.dataset.id);
       if (!(await confirmBox({ title: `Supprimer « ${l.name} » ?`, text: "Les expéditions passées gardent le nom du lieu. Les rapports de reconnaissance du lieu sont supprimés.", confirm: 'Supprimer', danger: true }))) return;

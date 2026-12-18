@@ -152,19 +152,21 @@ from (values (1, 'Peau',          'peau',   35, true),
              (3, 'Sac de voleur', 'sac',     0, false)) as v(n, name, icon, price, sellable)
 where not exists (select 1 from public.resources r where lower(btrim(r.name)) = lower(v.name));
 
--- Atlas : lieux d'expédition (utilisés pour le tirage quotidien)
+-- Atlas : lieux d'expédition connus de la section (le lieu du jour est tiré au sort en jeu)
 create table if not exists public.locations (
   id          uuid primary key default gen_random_uuid(),
   name        text not null unique check (char_length(name) between 2 and 80),
   region      text not null default '',
   description text not null default '',
   danger      int  not null default 2 check (danger between 1 and 5),
-  in_draw     boolean not null default true,
   notes       text not null default '',
   created_by  uuid default auth.uid() references public.profiles(id) on delete set null,
   created_at  timestamptz not null default now(),
   updated_at  timestamptz not null default now()
 );
+
+-- Le tirage au sort se fait en jeu : l'Atlas n'a plus de lieux « dans le tirage »
+alter table public.locations drop column if exists in_draw;
 
 -- Expéditions
 create table if not exists public.expeditions (
@@ -247,11 +249,15 @@ create table if not exists public.expedition_loot (
   primary key (expedition_id, resource_id)
 );
 
--- Codex des énigmes
+-- Énigmes et épreuves notées par la section
+-- Énigmes et épreuves : question = texte de l'énigme ou description de l'épreuve,
+-- answer = réponse de l'énigme ou façon de réussir l'épreuve
 create table if not exists public.riddles (
   id            uuid primary key default gen_random_uuid(),
   expedition_id uuid references public.expeditions(id) on delete set null,
   location_id   uuid references public.locations(id) on delete set null,
+  kind          text not null default 'enigme' check (kind in ('enigme','epreuve')),
+  title         text not null default '' check (char_length(title) <= 120),
   question      text not null check (char_length(question) between 2 and 3000),
   answer        text not null default '',
   notes         text not null default '',
@@ -261,6 +267,9 @@ create table if not exists public.riddles (
   created_by    uuid default auth.uid() references public.profiles(id) on delete set null,
   created_at    timestamptz not null default now()
 );
+alter table public.riddles add column if not exists kind text not null default 'enigme' check (kind in ('enigme','epreuve'));
+alter table public.riddles add column if not exists title text not null default '' check (char_length(title) <= 120);
+create index if not exists riddles_kind_idx on public.riddles(kind, created_at desc);
 
 -- Ventes
 create table if not exists public.sales (
@@ -1258,6 +1267,8 @@ returns void language plpgsql security definer set search_path = public as $$
 declare
   e     public.expeditions := public._managed_expedition(p_id);
   v_loc text;
+  v_new text;
+  v_ids uuid[];
 begin
   if e.status in ('cloturee', 'annulee') then raise exception 'Cette expédition est verrouillée.'; end if;
   if char_length(btrim(coalesce(p_title, ''))) < 2 then raise exception 'Donne un nom à l''expédition.'; end if;
@@ -1278,76 +1289,67 @@ begin
     branch = p_branch, restricted = coalesce(p_restricted, false),
     description = left(coalesce(p_description, ''), 4000), scheduled_at = p_scheduled_at,
     max_participants = nullif(p_max, 0)
-  where id = p_id;
+  where id = p_id
+  returning location_name into v_new;
+  -- Nouveau lieu : les inscrits sont prévenus
+  if e.location_id is distinct from p_location_id or e.location_name is distinct from v_new then
+    select coalesce(array_agg(user_id), '{}') into v_ids from public.expedition_participants
+    where expedition_id = p_id and user_id <> auth.uid();
+    perform public._notify_many(v_ids, 'expedition',
+      'Nouveau lieu : ' || coalesce(nullif(v_new, ''), 'non précisé'),
+      format('Le lieu de l''expédition n°%s change : « %s ».', e.num, coalesce(nullif(v_new, ''), 'non précisé')),
+      '#/expedition/' || p_id);
+  end if;
 end $$;
 
--- Tirage de l'expédition du jour (une seule par jour, partagée par toute la section)
-create or replace function public.draw_daily() returns uuid
-language plpgsql security definer set search_path = public as $$
+-- Expédition du jour : le lieu est tiré au sort en jeu, puis noté ici (une seule par jour pour toute la section)
+drop function if exists public.draw_daily();
+drop function if exists public.redraw_daily(uuid);
+create or replace function public.launch_daily(p_location_id uuid default null, p_location_name text default '',
+                                               p_description text default '')
+returns jsonb language plpgsql security definer set search_path = public as $$
 declare
-  me    public.profiles := public._me();
-  s     public.settings;
-  v_day date := public._today();
-  v_id  uuid;
-  v_loc public.locations;
+  me     public.profiles := public._me();
+  s      public.settings;
+  v_day  date := public._today();
+  v_old  public.expeditions;
+  v_id   uuid;
+  v_name text;
 begin
-  select id into v_id from public.expeditions
+  select * into v_old from public.expeditions
   where kind = 'quotidienne' and day = v_day and status <> 'annulee';
-  if v_id is not null then return v_id; end if;
-
-  select * into s from public.settings where id = 1;
-  select l.* into v_loc from public.locations l
-  where l.in_draw
-  order by (l.id in (select e.location_id from public.expeditions e
-                     where e.kind = 'quotidienne' and e.day >= v_day - 3
-                       and e.location_id is not null and e.status <> 'annulee')),
-           random()
-  limit 1;
-  if v_loc.id is null then
-    raise exception 'Aucun lieu dans le tirage : ajoute des lieux dans l''Atlas.';
+  if v_old.id is not null then
+    return jsonb_build_object('id', v_old.id, 'existing', true, 'location_name', v_old.location_name);
   end if;
 
+  if p_location_id is not null then
+    select name into v_name from public.locations where id = p_location_id;
+    if v_name is null then raise exception 'Ce lieu n''est plus dans l''Atlas.'; end if;
+  else
+    v_name := left(btrim(coalesce(p_location_name, '')), 120);
+    if char_length(v_name) < 2 then raise exception 'Indique le lieu tiré au sort en jeu.'; end if;
+  end if;
+
+  select * into s from public.settings where id = 1;
   begin
-    insert into public.expeditions (title, kind, tier, location_id, location_name, day, created_by)
+    insert into public.expeditions (title, kind, tier, location_id, location_name, description, day, created_by)
     values ('Expédition du ' || to_char(v_day, 'DD/MM/YYYY'), 'quotidienne', s.daily_tier,
-            v_loc.id, v_loc.name, v_day, me.id)
+            p_location_id, v_name, left(coalesce(p_description, ''), 4000), v_day, me.id)
     returning id into v_id;
   exception when unique_violation then
-    select id into v_id from public.expeditions
+    select * into v_old from public.expeditions
     where kind = 'quotidienne' and day = v_day and status <> 'annulee';
-    return v_id;
+    return jsonb_build_object('id', v_old.id, 'existing', true, 'location_name', v_old.location_name);
   end;
 
   insert into public.expedition_participants (expedition_id, user_id, is_leader, added_by)
   values (v_id, me.id, true, me.id);
-  perform public._log('expedition.tirage', format('a tiré le lieu du jour : « %s »', v_loc.name),
+  perform public._log('expedition.jour', format('a lancé l''expédition du jour : « %s »', v_name),
                       '#/expedition/' || v_id);
   perform public._notify_many(public._active_ids(null, me.id), 'expedition',
-    'Expédition du jour : ' || v_loc.name,
-    format('Le tirage a désigné « %s ». Inscris-toi pour en être.', v_loc.name), '#/expedition/' || v_id);
-  return v_id;
-end $$;
-
-create or replace function public.redraw_daily(p_id uuid) returns text
-language plpgsql security definer set search_path = public as $$
-declare
-  e     public.expeditions := public._managed_expedition(p_id);
-  v_loc public.locations;
-  v_ids uuid[];
-begin
-  if e.kind <> 'quotidienne' then raise exception 'Ce n''est pas l''expédition du jour.'; end if;
-  if e.status <> 'ouverte' then raise exception 'L''expédition a commencé : le tirage est figé.'; end if;
-  select l.* into v_loc from public.locations l
-  where l.in_draw and l.id is distinct from e.location_id order by random() limit 1;
-  if v_loc.id is null then raise exception 'Aucun autre lieu disponible dans le tirage.'; end if;
-  update public.expeditions set location_id = v_loc.id, location_name = v_loc.name where id = p_id;
-  select coalesce(array_agg(user_id), '{}') into v_ids from public.expedition_participants
-  where expedition_id = p_id and user_id <> auth.uid();
-  perform public._notify_many(v_ids, 'expedition', 'Nouveau tirage : ' || v_loc.name,
-    format('Le lieu du jour change : « %s ».', v_loc.name), '#/expedition/' || p_id);
-  perform public._log('expedition.tirage', format('a relancé le tirage du jour : « %s »', v_loc.name),
-                      '#/expedition/' || p_id);
-  return v_loc.name;
+    'Expédition du jour : ' || v_name,
+    format('Le lieu tiré au sort en jeu est « %s ». Inscris-toi pour en être.', v_name), '#/expedition/' || v_id);
+  return jsonb_build_object('id', v_id, 'existing', false, 'location_name', v_name);
 end $$;
 
 create or replace function public.join_expedition(p_id uuid) returns void
@@ -2229,8 +2231,10 @@ language sql stable security definer set search_path = public as $$
     'loot_value', (select coalesce(sum(l.quantity::bigint * r.price), 0) from public.expedition_loot l
                    join public.resources r on r.id = l.resource_id where l.expedition_id = e.id),
     'loot_units', (select coalesce(sum(l.quantity), 0) from public.expedition_loot l where l.expedition_id = e.id),
-    'riddles', (select count(*) from public.riddles q where q.expedition_id = e.id),
-    'riddles_solved', (select count(*) from public.riddles q where q.expedition_id = e.id and q.solved)
+    'riddles', (select count(*) from public.riddles q where q.expedition_id = e.id and q.kind = 'enigme'),
+    'riddles_solved', (select count(*) from public.riddles q where q.expedition_id = e.id and q.kind = 'enigme' and q.solved),
+    'trials', (select count(*) from public.riddles q where q.expedition_id = e.id and q.kind = 'epreuve'),
+    'trials_done', (select count(*) from public.riddles q where q.expedition_id = e.id and q.kind = 'epreuve' and q.solved)
   );
 $$;
 
@@ -2273,8 +2277,6 @@ begin
                   where not (t.e->>'cancelled')::boolean order by t.i limit 6) q), '[]'::jsonb),
     'daily', (select public._expedition_card(e, me.id) from public.expeditions e
               where e.kind = 'quotidienne' and e.day = v_day and e.status <> 'annulee' limit 1),
-    'draw_pool', (select count(*) from public.locations where in_draw),
-    'draw_names', coalesce((select jsonb_agg(name order by random()) from public.locations where in_draw), '[]'::jsonb),
     'active', coalesce((select jsonb_agg(public._expedition_card(e, me.id)
                                          order by (e.status = 'en_cours') desc, e.scheduled_at nulls last, e.created_at desc)
                         from public.expeditions e
@@ -2404,14 +2406,15 @@ begin
                                        order by r.sort_order, r.name)
                       from public.expedition_loot l join public.resources r on r.id = l.resource_id
                       where l.expedition_id = p_id), '[]'::jsonb),
-    'riddles', coalesce((select jsonb_agg(jsonb_build_object('id', q.id, 'question', q.question, 'answer', q.answer,
+    'riddles', coalesce((select jsonb_agg(jsonb_build_object('id', q.id, 'kind', q.kind, 'title', q.title,
+                                                             'question', q.question, 'answer', q.answer,
                                                              'notes', q.notes, 'solved', q.solved,
                                                              'difficulty', q.difficulty,
                                                              'solver', public._mini(q.solved_by),
                                                              'solved_by', q.solved_by,
                                                              'mine', coalesce(q.created_by = me.id, false),
                                                              'can_edit', coalesce(q.created_by = me.id, false) or v_ger
-                                                                         or v_manage or coalesce(me.branch = 'arcanes', false))
+                                                                         or v_manage or public.in_branch('arcanes'))
                                           order by q.created_at)
                          from public.riddles q where q.expedition_id = p_id), '[]'::jsonb),
     'chronicles', coalesce((select jsonb_agg(jsonb_build_object('id', c.id, 'title', c.title, 'status', c.status,
@@ -2482,7 +2485,8 @@ begin
         'chests', (select count(*) from done where chest_opened),
         'absences', (select count(*) from parts where absent),
         'upcoming', (select count(*) from parts where status in ('ouverte', 'en_cours')),
-        'riddles_solved', (select count(*) from public.riddles where solved_by = t.id),
+        'riddles_solved', (select count(*) from public.riddles where solved_by = t.id and kind = 'enigme'),
+        'trials_done', (select count(*) from public.riddles where solved_by = t.id and kind = 'epreuve'),
         'chronicles', (select count(*) from public.chronicles where author = t.id and status = 'publiee'),
         'reports', (select count(*) from public.scout_reports where author = t.id),
         'loot_value', (select coalesce(sum(l.quantity::bigint * r.price), 0) from public.expedition_loot l
@@ -2626,7 +2630,6 @@ begin
           select jsonb_agg(t.y order by (t.y->>'value')::bigint desc, t.y->>'name')
           from (select jsonb_build_object(
                          'location_id', l.id, 'name', l.name, 'region', l.region, 'danger', l.danger,
-                         'in_draw', l.in_draw,
                          'visits', count(e.id),
                          'chests', count(e.id) filter (where e.chest_opened),
                          'minutes', coalesce(sum(e.duration_minutes), 0),
@@ -2702,7 +2705,7 @@ begin
                              from (select * from public.scout_reports order by created_at desc limit 30) sr
                              left join public.locations l on l.id = sr.location_id), '[]'::jsonb),
         'locations', coalesce((select jsonb_agg(jsonb_build_object('id', l.id, 'name', l.name, 'region', l.region,
-                                                                   'danger', l.danger, 'in_draw', l.in_draw,
+                                                                   'danger', l.danger,
                                                                    'last_report', (select max(created_at) from public.scout_reports
                                                                                    where location_id = l.id),
                                                                    'reports', (select count(*) from public.scout_reports
@@ -2924,8 +2927,11 @@ begin
                          where e.location_id = l.id and e.status = 'cloturee'),
                'chests', (select count(*) from public.expeditions e where e.location_id = l.id and e.chest_opened),
                'riddles', (select count(*) from public.riddles q
-                           where q.location_id = l.id
-                              or q.expedition_id in (select x.id from public.expeditions x where x.location_id = l.id)),
+                           where q.kind = 'enigme' and (q.location_id = l.id
+                              or q.expedition_id in (select x.id from public.expeditions x where x.location_id = l.id))),
+               'trials', (select count(*) from public.riddles q
+                          where q.kind = 'epreuve' and (q.location_id = l.id
+                             or q.expedition_id in (select x.id from public.expeditions x where x.location_id = l.id))),
                'reports', coalesce((select jsonb_agg(jsonb_build_object('id', sr.id, 'title', sr.title, 'body', sr.body,
                                                                         'danger', sr.danger, 'created_at', sr.created_at,
                                                                         'author', public._mini(sr.author))
@@ -2947,14 +2953,16 @@ begin
   return jsonb_build_object(
     'riddles', coalesce((
       select jsonb_agg(jsonb_build_object(
-               'id', q.id, 'question', q.question, 'answer', q.answer, 'notes', q.notes, 'solved', q.solved,
+               'id', q.id, 'kind', q.kind, 'title', q.title,
+               'question', q.question, 'answer', q.answer, 'notes', q.notes, 'solved', q.solved,
                'difficulty', q.difficulty, 'created_at', q.created_at,
                'expedition_id', q.expedition_id, 'expedition_num', e.num, 'expedition_title', e.title,
                'location_id', coalesce(q.location_id, e.location_id),
                'location_name', coalesce(l.name, nullif(e.location_name, '')),
                'solver', public._mini(q.solved_by), 'solved_by', q.solved_by, 'author', public._mini(q.created_by),
                'can_edit', coalesce(q.created_by = me.id, false) or me.role = 'gerance'
-                           or coalesce(me.branch = 'arcanes', false))
+                           or public.in_branch('arcanes')
+                           or (q.expedition_id is not null and public.can_manage_expedition(q.expedition_id)))
              order by q.created_at desc)
       from public.riddles q
       left join public.expeditions e on e.id = q.expedition_id
@@ -3092,8 +3100,10 @@ begin
       'salaries', (select coalesce(-sum(amount), 0) from public.treasury where kind = 'salaires'),
       'economy', (select coalesce(-sum(amount), 0) from public.treasury where kind = 'economie'),
       'members', (select count(*) from public.profiles where status = 'actif'),
-      'riddles', (select count(*) from public.riddles),
-      'riddles_solved', (select count(*) from public.riddles where solved),
+      'riddles', (select count(*) from public.riddles where kind = 'enigme'),
+      'riddles_solved', (select count(*) from public.riddles where kind = 'enigme' and solved),
+      'trials', (select count(*) from public.riddles where kind = 'epreuve'),
+      'trials_done', (select count(*) from public.riddles where kind = 'epreuve' and solved),
       'locations', (select count(*) from public.locations))
   );
 end $$;
@@ -3196,7 +3206,7 @@ create policy "modification" on public.locations for update to authenticated
   with check (true);
 create policy "suppression" on public.locations for delete to authenticated using (public.is_gerance());
 
--- Codex des énigmes : tout membre actif y contribue
+-- Énigmes et épreuves : tout membre actif y contribue
 create policy "lecture" on public.riddles for select to authenticated using (public.is_active());
 create policy "ajout" on public.riddles for insert to authenticated with check (public.is_active());
 create policy "modification" on public.riddles for update to authenticated

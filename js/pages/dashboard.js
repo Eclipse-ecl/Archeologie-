@@ -1,12 +1,12 @@
 // Quartier général : expédition du jour, chiffres clés, expéditions en cours, annonces, journal.
 import {
-  html, join, rpc, q, sb, state, bind, money, num, fmtDay, fmtRel, fmtDate, plural, toast, busy, go,
-  openModal, confirmBox, isGerance, inBranch, hours, esc, ROLES, branchesOf, branchById,
+  html, join, rpc, q, sb, state, bind, money, num, fmtDay, fmtRel, fmtDate, plural, toast, busy,
+  openModal, confirmBox, isGerance, hours, ROLES, branchesOf, branchById,
 } from '../core.js';
 import { icon, chestArt, resArt, sceneArt } from '../icons.js';
 import {
   pageHead, expCard, expHandlers, stat, emptyState, who, avatar, avatars, tierBadge, statusBadge, dangerMeter,
-  openLaunchModal, safeColor,
+  openLaunchModal, openDailyLaunchModal, safeColor,
 } from '../ui.js';
 import { KINDS, shortDay, dayNum, timeRange, relDay, colorOf } from './planning.js';
 
@@ -18,18 +18,16 @@ function greeting() {
 function dailyBlock(d) {
   const e = d.daily;
   if (!e) {
-    const canAtlas = inBranch('arcanes') || inBranch('exploration');
     return html`<section class="daily empty-daily" aria-labelledby="daily-t">
       <div class="daily-grid">
         <div style="min-width:0">
           <div class="eyebrow">Expédition du jour · ${fmtDay(d.today)}</div>
-          <div class="reel" data-reel hidden><div class="reel-track"></div></div>
-          <h2 class="place" id="daily-t" data-reel-title>Le lieu du jour n'est pas encore tiré</h2>
-          <p class="region">Chaque jour, le tirage désigne un lieu au hasard dans l'Atlas. On s'y rend, on résout les énigmes et on ouvre le coffre.</p>
-          ${d.draw_pool ? html`<div class="facts"><span class="badge plain">${icon('map', 'ico-sm')}${plural(d.draw_pool, 'lieu dans le tirage', 'lieux dans le tirage')}</span></div>
-            <div class="cta"><button class="btn btn-gold btn-lg" data-act="draw">${icon('dice')}Tirer le lieu du jour</button></div>`
-          : html`<div class="notice warn mt">${icon('alert')}<div><b>Aucun lieu dans le tirage.</b> Ajoute des lieux dans l'Atlas pour lancer l'expédition du jour.
-              ${canAtlas ? html` <a class="gold" href="#/atlas">Ouvrir l'Atlas</a>` : ' Les branches Arcanes et Exploration peuvent en ajouter.'}</div></div>`}
+          <h2 class="place" id="daily-t">L'expédition du jour n'est pas encore lancée</h2>
+          <p class="region">Le lieu est tiré au sort en jeu. Note-le ici pour lancer l'expédition : toute la section est prévenue et chacun peut s'inscrire. Sur place, les énigmes et les épreuves ouvrent le coffre.</p>
+          <div class="cta">
+            <button class="btn btn-gold btn-lg" data-act="daily">${icon('compass')}Lancer l'expédition du jour</button>
+            <a class="btn btn-outline btn-lg" href="#/codex">${icon('key')}Énigmes et épreuves</a>
+          </div>
         </div>
         <div class="chest-wrap">${chestArt(false)}</div>
       </div>
@@ -44,7 +42,8 @@ function dailyBlock(d) {
         <div class="facts">
           ${tierBadge(e.tier)} ${statusBadge(e.status)}
           ${e.danger ? html`<span class="badge plain">${dangerMeter(e.danger)}</span>` : ''}
-          <span class="badge plain">${icon('key', 'ico-sm')}${e.riddles ? `${e.riddles_solved}/${e.riddles} énigmes résolues` : 'Aucune énigme notée'}</span>
+          <span class="badge plain">${icon('key', 'ico-sm')}${e.riddles ? `${e.riddles_solved}/${e.riddles} ${e.riddles > 1 ? 'énigmes résolues' : 'énigme résolue'}` : 'Aucune énigme notée'}</span>
+          ${e.trials ? html`<span class="badge plain">${icon('flame', 'ico-sm')}${e.trials_done}/${e.trials} ${e.trials > 1 ? 'épreuves réussies' : 'épreuve réussie'}</span>` : ''}
           <span class="badge ${e.chest_opened ? 'gold' : 'plain'}">${icon('chest', 'ico-sm')}${e.chest_opened ? 'Coffre ouvert' : e.chest_opened === false ? 'Coffre resté fermé' : 'Coffre à ouvrir'}</span>
         </div>
         <div class="row mt">${avatars(e.members, 8)}<span class="small muted">${e.count ? plural(e.count, 'participant', 'participants') : 'Personne inscrit pour le moment'}</span></div>
@@ -195,7 +194,7 @@ export async function render(ctx) {
     ...expHandlers(ctx.refresh),
     launch: () => openLaunchModal(),
     retry: () => ctx.refresh(),
-    draw: (btn) => drawDaily(btn, d, ctx),
+    daily: () => openDailyLaunchModal(),
     announce: () => openModal({
       title: 'Annonce à toute la section',
       icon: 'megaphone',
@@ -219,53 +218,4 @@ export async function render(ctx) {
       }, 'Annonce supprimée.');
     },
   });
-}
-
-async function drawDaily(btn, d, ctx) {
-  const names = (d.draw_names || []).slice(0, 30);
-  const reel = ctx.root.querySelector('[data-reel]');
-  const title = ctx.root.querySelector('[data-reel-title]');
-  const track = reel && reel.querySelector('.reel-track');
-  btn.disabled = true;
-  btn.querySelector('svg')?.classList.add('dice-spin');
-  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let stopAnim = () => {};
-  if (track && names.length && !reduce) {
-    title.hidden = true;
-    reel.hidden = false;
-    const loop = [...names, ...names, ...names];
-    track.innerHTML = loop.map((n) => `<span>${esc(n)}</span>`).join('');
-    let i = 0;
-    let speed = 70;
-    let running = true;
-    const tick = () => {
-      if (!running) return;
-      i = (i + 1) % loop.length;
-      track.style.transform = `translateY(${-i * 52}px)`;
-      setTimeout(tick, speed);
-    };
-    tick();
-    stopAnim = async (finalName) => {
-      for (const s of [110, 160, 230, 320]) { speed = s; await new Promise((r) => setTimeout(r, s * 2)); }
-      running = false;
-      track.innerHTML = `<span>${esc(finalName || '')}</span>`;
-      track.style.transform = 'none';
-      await new Promise((r) => setTimeout(r, 650));
-    };
-  }
-  try {
-    const [id] = await Promise.all([rpc('draw_daily'), new Promise((r) => setTimeout(r, reduce ? 0 : 1300))]);
-    const e = await q(sb.from('expeditions').select('location_name').eq('id', id).maybeSingle());
-    await stopAnim(e && e.location_name);
-    toast(`Le tirage a parlé : ${e ? e.location_name : 'lieu désigné'}. Toute la section est prévenue.`);
-    go(`#/expedition/${id}`);
-  } catch (e) {
-    running0(btn);
-    toast(e.message || String(e), 'err');
-    await ctx.refresh();
-  }
-}
-
-function running0(btn) {
-  if (btn && btn.isConnected) { btn.disabled = false; btn.querySelector('svg')?.classList.remove('dice-spin'); }
 }
