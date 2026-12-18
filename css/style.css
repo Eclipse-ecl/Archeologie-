@@ -37,11 +37,6 @@
   --t-majeure: #c2903f;
   --t-legendaire: #f0c35a;
 
-  --r-commun: #a99a85;
-  --r-rare: #8fb3e0;
-  --r-precieux: #e2bd6b;
-  --r-legendaire: #b99cff;
-
   --radius: 16px;
   --radius-sm: 11px;
   --shadow: 0 1px 0 rgba(255, 255, 255, .035) inset, 0 18px 40px -24px rgba(0, 0, 0, .9);
@@ -488,12 +483,6 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .st-annulee .sdot { background: transparent; border: 1.5px solid currentColor; }
 @keyframes pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(241, 194, 122, .55); } 50% { box-shadow: 0 0 0 6px rgba(241, 194, 122, 0); } }
 
-.rarity { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
-.rarity::before { content: ''; width: 6px; height: 6px; border-radius: 1px; transform: rotate(45deg); background: currentColor; }
-.rar-commun { color: var(--r-commun); }
-.rar-rare { color: var(--r-rare); }
-.rar-precieux { color: var(--r-precieux); }
-.rar-legendaire { color: var(--r-legendaire); }
 
 /* ─────────────────────────── Avatars ─────────────────────────── */
 .avatar {
@@ -911,7 +900,6 @@ a.who-line:hover .name { color: var(--gold); }
 /* ─────────────────────────── Ressources ─────────────────────────── */
 .res-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; }
 .res {
-  --rc: var(--r-commun);
   position: relative;
   overflow: hidden;
   display: grid;
@@ -920,13 +908,10 @@ a.who-line:hover .name { color: var(--gold); }
   border-radius: var(--radius);
   border: 1px solid var(--line);
   background:
-    radial-gradient(120% 80% at 100% 0%, color-mix(in srgb, var(--rc) 12%, transparent), transparent 60%),
+    radial-gradient(120% 80% at 100% 0%, rgba(226, 189, 107, .07), transparent 60%),
     var(--card);
   box-shadow: var(--shadow);
 }
-.res.rar-rare { --rc: var(--r-rare); }
-.res.rar-precieux { --rc: var(--r-precieux); }
-.res.rar-legendaire { --rc: var(--r-legendaire); border-color: rgba(185, 156, 255, .22); }
 .res .top { display: flex; align-items: center; gap: 14px; min-width: 0; }
 .res .res-art { width: 58px; height: 58px; filter: drop-shadow(0 6px 14px rgba(0, 0, 0, .5)); }
 .res h3 { font-size: 16px; font-weight: 700; overflow-wrap: anywhere; }

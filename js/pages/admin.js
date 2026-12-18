@@ -2,10 +2,10 @@
 import {
   html, join, attr, rpc, state, bind, CONFIG, branchById, isGerance, money, num, signed, plural,
   fmtDate, fmtDateTime, fmtRel, fmtDuration, toast, busy, openModal, confirmBox, go, currency,
-  ROLES, MEMBER_STATUS, RARITY, TREASURY_KIND, wishesOf, branchesOf,
+  ROLES, MEMBER_STATUS, TREASURY_KIND, wishesOf, branchesOf,
 } from '../core.js';
 import { icon, stars, resArt, RESOURCE_ICONS } from '../icons.js';
-import { pageHead, who, avatar, branchTag, branchTags, roleTag, tierBadge, rarityTag, emptyState, stat, memberSelect, safeColor } from '../ui.js';
+import { pageHead, who, avatar, branchTag, branchTags, roleTag, tierBadge, emptyState, stat, memberSelect, safeColor } from '../ui.js';
 import { openTreasuryModal } from './treasury.js';
 import { openPricesModal } from './stock.js';
 import { refreshMe } from '../app.js';
@@ -474,10 +474,7 @@ function openResourceModal(r, onDone) {
     icon: 'crate',
     wide: true,
     body: html`<div class="form">
-      <div class="form-row">
-        <div class="field"><label for="r-n">Nom</label><input class="input" id="r-n" name="name" maxlength="60" required value="${r ? r.name : ''}" placeholder="Ex. Cristal de chakra"></div>
-        <div class="field"><label for="r-r">Rareté</label><select class="select" id="r-r" name="rarity">${join(Object.entries(RARITY), ([k, l]) => html`<option value="${k}"${attr((r ? r.rarity : 'commun') === k, 'selected')}>${l}</option>`)}</select></div>
-      </div>
+      <div class="field"><label for="r-n">Nom</label><input class="input" id="r-n" name="name" maxlength="60" required value="${r ? r.name : ''}" placeholder="Ex. Cristal de chakra"></div>
       <div class="field"><span class="label">Icône</span>
         <div class="icon-pick">${join(RESOURCE_ICONS, ([k, l]) => html`<label><input type="radio" name="icon" value="${k}"${attr(cur === k, 'checked')}><span>${resArt(k)}<small>${l}</small></span></label>`)}</div></div>
       <div class="form-row three">
@@ -493,7 +490,7 @@ function openResourceModal(r, onDone) {
       if (!v.name || v.name.length < 2) throw new Error('Donne un nom à la ressource.');
       if (v.price == null || v.price < 0) throw new Error('Indique un prix de vente.');
       await rpc('save_resource', {
-        p_id: r ? r.id : null, p_name: v.name, p_icon: v.icon || 'generic', p_rarity: v.rarity, p_price: Math.round(v.price),
+        p_id: r ? r.id : null, p_name: v.name, p_icon: v.icon || 'generic', p_price: Math.round(v.price),
         p_unit: v.unit || 'unité', p_description: v.description || '', p_sort: Math.round(v.sort || 0), p_active: !!v.active,
       });
       toast(r ? 'Ressource mise à jour.' : 'Ressource ajoutée.');
@@ -508,10 +505,9 @@ function resourcesTab(d) {
     <div class="card-b">
       <p class="small muted" style="margin-bottom:12px">Le prix de vente sert à estimer le butin et pré-remplit les ventes. Une ressource avec un historique se désactive au lieu d'être supprimée.</p>
       <div class="table-wrap"><table class="table stack">
-        <thead><tr><th>Ressource</th><th>Rareté</th><th class="num">Prix</th><th class="num">En stock</th><th>État</th><th></th></tr></thead>
+        <thead><tr><th>Ressource</th><th class="num">Prix</th><th class="num">En stock</th><th>État</th><th></th></tr></thead>
         <tbody>${join(d.resources, (r) => html`<tr${attr(!r.active, 'class', 'faint')}>
           <td class="lead"><span class="row">${resArt(r.icon)}<span><b>${r.name}</b><span class="xsmall faint" style="display:block">par ${r.unit}</span></span></span></td>
-          <td data-label="Rareté">${rarityTag(r.rarity)}</td>
           <td class="num" data-label="Prix"><b>${money(r.price)}</b></td>
           <td class="num" data-label="En stock">${num(r.quantity)}</td>
           <td data-label="État">${r.active ? html`<span class="badge good">Active</span>` : html`<span class="badge plain">Désactivée</span>`}</td>

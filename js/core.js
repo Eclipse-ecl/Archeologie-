@@ -161,7 +161,6 @@ export const STATUS = {
 };
 export const ROLES = { membre: 'Membre', chef: 'Chef de branche', gerance: 'Gérance' };
 export const MEMBER_STATUS = { en_attente: 'En attente', actif: 'Actif', suspendu: 'Suspendu', ancien: 'Ancien', refuse: 'Refusé' };
-export const RARITY = { commun: 'Commun', rare: 'Rare', precieux: 'Précieux', legendaire: 'Légendaire' };
 export const MOVE_KIND = {
   expedition: 'Butin', vente: 'Vente', depot: 'Dépôt', retrait: 'Retrait', ajustement: 'Ajustement', annulation: 'Annulation',
 };

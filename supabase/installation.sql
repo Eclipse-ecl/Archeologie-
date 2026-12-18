@@ -103,7 +103,6 @@ create table if not exists public.resources (
   id          uuid primary key default gen_random_uuid(),
   name        text not null unique,
   icon        text not null default 'generic',
-  rarity      text not null default 'commun' check (rarity in ('commun','rare','precieux','legendaire')),
   price       int  not null default 0 check (price >= 0),
   quantity    int  not null default 0 check (quantity >= 0),
   unit        text not null default 'unité',
@@ -112,23 +111,25 @@ create table if not exists public.resources (
   active      boolean not null default true,
   created_at  timestamptz not null default now()
 );
+-- Les ressources n'ont plus de rareté
+alter table public.resources drop column if exists rarity;
 
-insert into public.resources (name, icon, rarity, price, sort_order) values
-  ('Chakra métal',   'chakra',  'legendaire', 500, 1),
-  ('Minerai de fer', 'fer',     'commun',      50, 2),
-  ('Titane',         'titane',  'rare',       200, 3),
-  ('Pépite d''or',   'or',      'precieux',   300, 4),
-  ('Charbon',        'charbon', 'commun',      20, 5),
-  ('Résine',         'resine',  'commun',      40, 6),
-  ('Bois',           'bois',    'commun',      15, 7)
+insert into public.resources (name, icon, price, sort_order) values
+  ('Chakra métal',   'chakra',  500, 1),
+  ('Minerai de fer', 'fer',      50, 2),
+  ('Titane',         'titane',  200, 3),
+  ('Pépite d''or',   'or',      300, 4),
+  ('Charbon',        'charbon',  20, 5),
+  ('Résine',         'resine',   40, 6),
+  ('Bois',           'bois',     15, 7)
 on conflict (name) do nothing;
 
 -- Lingots, ajoutés après coup : une base déjà installée les reçoit aussi, à la suite des autres ressources.
-insert into public.resources (name, icon, rarity, price, sort_order)
-select v.name, v.icon, v.rarity, v.price, (select coalesce(max(sort_order), 0) from public.resources) + v.n
-from (values (1, 'Lingot de fer',    'lingot-fer',    'commun',   150),
-             (2, 'Lingot de titane', 'lingot-titane', 'rare',     600),
-             (3, 'Lingot d''or',     'lingot-or',     'precieux', 900)) as v(n, name, icon, rarity, price)
+insert into public.resources (name, icon, price, sort_order)
+select v.name, v.icon, v.price, (select coalesce(max(sort_order), 0) from public.resources) + v.n
+from (values (1, 'Lingot de fer',    'lingot-fer',    150),
+             (2, 'Lingot de titane', 'lingot-titane', 600),
+             (3, 'Lingot d''or',     'lingot-or',     900)) as v(n, name, icon, price)
 where not exists (select 1 from public.resources r where lower(btrim(r.name)) = lower(v.name));
 
 -- Atlas : lieux d'expédition (utilisés pour le tirage quotidien)
@@ -1736,7 +1737,9 @@ begin
   perform public._log('vente.annulee', format('a annulé la vente n°%s', s.num), '#/tresorerie');
 end $$;
 
-create or replace function public.save_resource(p_id uuid, p_name text, p_icon text, p_rarity text, p_price int,
+-- Ancienne version, avec la rareté des ressources
+drop function if exists public.save_resource(uuid, text, text, text, int, text, text, int, boolean);
+create or replace function public.save_resource(p_id uuid, p_name text, p_icon text, p_price int,
                                                 p_unit text default 'unité', p_description text default '',
                                                 p_sort int default 0, p_active boolean default true)
 returns uuid language plpgsql security definer set search_path = public as $$
@@ -1747,12 +1750,9 @@ declare
 begin
   if char_length(btrim(coalesce(p_name, ''))) < 2 then raise exception 'Nom de ressource trop court.'; end if;
   if coalesce(p_price, -1) < 0 then raise exception 'Prix invalide.'; end if;
-  if coalesce(p_rarity, 'commun') not in ('commun', 'rare', 'precieux', 'legendaire') then
-    raise exception 'Rareté inconnue.';
-  end if;
   if p_id is null then
-    insert into public.resources (name, icon, rarity, price, unit, description, sort_order, active)
-    values (btrim(p_name), coalesce(nullif(p_icon, ''), 'generic'), coalesce(p_rarity, 'commun'), p_price,
+    insert into public.resources (name, icon, price, unit, description, sort_order, active)
+    values (btrim(p_name), coalesce(nullif(p_icon, ''), 'generic'), p_price,
             coalesce(nullif(btrim(p_unit), ''), 'unité'), coalesce(p_description, ''), coalesce(p_sort, 0),
             coalesce(p_active, true))
     returning id into v_id;
@@ -1762,8 +1762,7 @@ begin
     select * into old_r from public.resources where id = p_id for update;
     if old_r.id is null then raise exception 'Ressource introuvable.'; end if;
     update public.resources set
-      name = btrim(p_name), icon = coalesce(nullif(p_icon, ''), icon), rarity = coalesce(p_rarity, rarity),
-      price = p_price, unit = coalesce(nullif(btrim(p_unit), ''), unit), description = coalesce(p_description, ''),
+      name = btrim(p_name), icon = coalesce(nullif(p_icon, ''), icon), price = p_price, unit = coalesce(nullif(btrim(p_unit), ''), unit), description = coalesce(p_description, ''),
       sort_order = coalesce(p_sort, sort_order), active = coalesce(p_active, active)
     where id = p_id returning id into v_id;
     if old_r.price <> p_price then
@@ -2229,7 +2228,7 @@ begin
     'balance', public.treasury_balance(),
     'reserve', s.treasury_reserve,
     'stock_value', (select coalesce(sum(quantity::bigint * price), 0) from public.resources where active),
-    'stock', coalesce((select jsonb_agg(jsonb_build_object('id', id, 'name', name, 'icon', icon, 'rarity', rarity,
+    'stock', coalesce((select jsonb_agg(jsonb_build_object('id', id, 'name', name, 'icon', icon,
                                                            'quantity', quantity, 'price', price)
                                         order by sort_order, name)
                        from public.resources where active), '[]'::jsonb),
@@ -2341,7 +2340,7 @@ begin
       left join public.participation_reviews r on r.expedition_id = ep.expedition_id and r.user_id = ep.user_id
       where ep.expedition_id = p_id), '[]'::jsonb),
     'loot', coalesce((select jsonb_agg(jsonb_build_object('resource_id', r.id, 'name', r.name, 'icon', r.icon,
-                                                          'rarity', r.rarity, 'quantity', l.quantity, 'price', r.price,
+                                                          'quantity', l.quantity, 'price', r.price,
                                                           'value', l.quantity::bigint * r.price)
                                        order by r.sort_order, r.name)
                       from public.expedition_loot l join public.resources r on r.id = l.resource_id
@@ -2375,7 +2374,7 @@ begin
                       and not exists (select 1 from public.expedition_participants x
                                       where x.expedition_id = p_id and x.user_id = p.id)), '[]'::jsonb) end,
     'resources', coalesce((select jsonb_agg(jsonb_build_object('id', r.id, 'name', r.name, 'icon', r.icon,
-                                                               'price', r.price, 'rarity', r.rarity)
+                                                               'price', r.price)
                                             order by r.sort_order, r.name)
                            from public.resources r where r.active), '[]'::jsonb),
     'locations', case when v_manage then coalesce((select jsonb_agg(jsonb_build_object('id', l.id, 'name', l.name)
@@ -2438,7 +2437,7 @@ begin
                                          where status = 'cloturee' and payroll_id is null) end,
         'pending', case when v_full then (select coalesce(sum(estimate), 0) from parts where status = 'terminee') end
       ),
-      'loot', coalesce((select jsonb_agg(jsonb_build_object('name', r.name, 'icon', r.icon, 'rarity', r.rarity,
+      'loot', coalesce((select jsonb_agg(jsonb_build_object('name', r.name, 'icon', r.icon,
                                                             'quantity', q.qty, 'value', q.qty * r.price)
                                          order by r.sort_order, r.name)
                         from (select l.resource_id, sum(l.quantity)::bigint as qty from public.expedition_loot l
@@ -2789,8 +2788,7 @@ begin
                        order by p.created_at desc)
       from public.payrolls p), '[]'::jsonb),
     'resources', coalesce((select jsonb_agg(jsonb_build_object('id', r.id, 'name', r.name, 'icon', r.icon,
-                                                               'price', r.price, 'quantity', r.quantity,
-                                                               'rarity', r.rarity)
+                                                               'price', r.price, 'quantity', r.quantity)
                                             order by r.sort_order, r.name)
                            from public.resources r where r.active), '[]'::jsonb)
   );

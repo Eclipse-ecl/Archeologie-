@@ -4,7 +4,7 @@ import {
   confirmBox, currency, MOVE_KIND, REQUEST_STATUS, isGerance,
 } from '../core.js';
 import { icon, resArt } from '../icons.js';
-import { pageHead, stat, emptyState, rarityTag } from '../ui.js';
+import { pageHead, stat, emptyState } from '../ui.js';
 
 // ───────── Vente (réutilisée par la trésorerie et la page Rayonnement) ─────────
 export function openSaleModal(resources, onDone, preset) {
@@ -279,8 +279,8 @@ export async function render(ctx) {
     </div>
     <div class="res-grid mt-lg">${join(res, (r) => {
       const low = r.active && r.quantity <= d.alert;
-      return html`<article class="res rar-${r.rarity}${low ? ' low' : ''}${r.active ? '' : ' inactive'}">
-        <div class="top">${resArt(r.icon)}<div style="min-width:0"><h3>${r.name}</h3>${rarityTag(r.rarity)}</div></div>
+      return html`<article class="res${low ? ' low' : ''}${r.active ? '' : ' inactive'}">
+        <div class="top">${resArt(r.icon)}<div style="min-width:0"><h3>${r.name}</h3></div></div>
         <div class="qty"><b>${num(r.quantity)}</b><span>${r.unit === 'unité' ? (r.quantity > 1 ? 'unités' : 'unité') : r.unit}</span>
           ${low ? html`<span class="badge warn low-tag">${icon('alert', 'ico-sm')}${r.quantity ? 'Stock bas' : 'Épuisé'}</span>` : ''}
           ${!r.active ? html`<span class="badge plain low-tag">Désactivée</span>` : ''}</div>

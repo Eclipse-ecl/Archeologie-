@@ -1,7 +1,7 @@
 // Composants d'interface partagés entre les pages.
 import {
   html, raw, join, attr, state, branchById, money, num, fmtDate, fmtDateTime, fmtRel, fmtDuration, initials,
-  TIERS, STATUS, ROLES, RARITY, DANGER, openModal, rpc, q, sb, toast, go, busy, toLocalInput, fromLocalInput,
+  TIERS, STATUS, ROLES, DANGER, openModal, rpc, q, sb, toast, go, busy, toLocalInput, fromLocalInput,
   isGerance, inBranch, branchesOf,
 } from './core.js';
 import { icon, stars, star } from './icons.js';
@@ -65,7 +65,6 @@ export function roleTag(role) {
   return html`<span class="role-tag">Membre</span>`;
 }
 
-export const rarityTag = (r) => html`<span class="rarity rar-${r}">${RARITY[r] || r}</span>`;
 
 export function dangerMeter(n, withLabel = true) {
   const d = Math.max(1, Math.min(5, Number(n) || 1));
