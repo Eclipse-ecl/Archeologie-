@@ -185,6 +185,9 @@ export function friendly(err) {
   if (code === 'PGRST202' || /Could not find the function/i.test(msg)) {
     return "La base n'est pas installée ou pas à jour : lance supabase/installation.sql dans l'éditeur SQL de Supabase.";
   }
+  if (code === 'PGRST204' || code === '42703' || /Could not find the '.*' column|column .* does not exist/i.test(msg)) {
+    return "La base n'est pas installée ou pas à jour : lance supabase/installation.sql dans l'éditeur SQL de Supabase.";
+  }
   if (code === '42P01' || /relation .* does not exist/i.test(msg)) {
     return "Tables introuvables : lance supabase/installation.sql dans l'éditeur SQL de Supabase.";
   }
