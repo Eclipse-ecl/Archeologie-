@@ -159,7 +159,7 @@ export async function render(ctx) {
         ${planningCard(d)}
         <section class="card">
           <div class="card-h"><h2>${icon('crate')}Entrepôt</h2><a class="link" href="#/entrepot">Détails ${icon('chev-r', 'ico-sm')}</a></div>
-          <div class="card-b"><div class="mini-stock">${join(d.stock, (r) => html`<a href="#/entrepot" title="${r.name} : ${num(r.quantity)} en stock, ${money(r.price)} l'unité">
+          <div class="card-b"><div class="mini-stock">${join(d.stock, (r) => html`<a href="#/entrepot" title="${r.name} : ${num(r.quantity)} en stock, ${r.sellable === false ? 'ne se revend pas' : `${money(r.price)} l'unité`}">
             ${resArt(r.icon)}<span style="min-width:0"><b>${num(r.quantity)}</b><span>${r.name}</span></span></a>`)}</div></div>
         </section>
         <section class="card">

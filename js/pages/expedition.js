@@ -114,7 +114,7 @@ export async function render(ctx) {
       ${lootValue ? html`<span class="badge gold">${money(lootValue)}</span>` : ''}</div>
     <div class="card-b">
       ${loot.length ? html`<div class="loot-grid">${join(loot, (l) => html`<div class="loot">${resArt(l.icon)}
-          <div style="min-width:0"><b>× ${num(l.quantity)}</b><span>${l.name} · ${money(l.value)}</span></div></div>`)}</div>
+          <div style="min-width:0"><b>× ${num(l.quantity)}</b><span>${l.name}${l.sellable === false ? '' : ` · ${money(l.value)}`}</span></div></div>`)}</div>
         <p class="xsmall faint mt">${e.status === 'cloturee' ? `${plural(lootUnits, 'unité versée', 'unités versées')} dans l'entrepôt à la clôture.` : "Ce butin sera versé dans l'entrepôt à la clôture."}</p>`
       : emptyState({ icon: 'coins', title: returned ? 'Rien rapporté' : 'Pas encore de butin', text: returned ? "Aucune ressource n'a été notée pour cette expédition." : 'Le butin se note au retour, dans le compte-rendu.', small: true })}
     </div>
@@ -330,7 +330,7 @@ function openReport(e, data, refresh) {
       ${e.status === 'terminee' ? html`<div class="field"><span class="label">Durée de l'expédition</span>${durationFields(e.duration_minutes)}</div>` : ''}
       <div class="field"><span class="label">Butin rapporté</span>
         <div class="stack-sm">${join(res, (r) => html`<div class="loot" style="background:var(--sunken)">${resArt(r.icon)}
-          <div class="grow" style="min-width:0"><b style="font-size:14.5px">${r.name}</b><span>${money(r.price)} l'unité</span></div>
+          <div class="grow" style="min-width:0"><b style="font-size:14.5px">${r.name}</b><span>${r.sellable === false ? 'Ne se revend pas' : `${money(r.price)} l'unité`}</span></div>
           <input class="input input-sm num" style="width:110px" type="number" min="0" max="100000" inputmode="numeric" name="loot_${r.id}" data-num data-price="${r.price}" value="${current.get(r.id) || ''}" placeholder="0" aria-label="Quantité de ${r.name}">
         </div>`)}</div>
         <div class="cart-total mt"><span class="muted">Valeur du butin</span><b data-loot-total>0</b></div>

@@ -68,7 +68,7 @@ export async function render(ctx) {
           <div class="table-wrap mt-lg"><table class="table">
             <thead><tr><th>Ressource</th><th class="num">Rapporté</th><th class="num">Vendu</th><th class="num">En stock</th><th class="num">Prix</th></tr></thead>
             <tbody>${join(d.resources, (r) => html`<tr><td><span class="row">${resArt(r.icon)}<b>${r.name}</b></span></td>
-              <td class="num">${num(r.looted)}</td><td class="num">${num(r.sold)}</td><td class="num">${num(r.quantity)}</td><td class="num">${money(r.price)}</td></tr>`)}</tbody>
+              <td class="num">${num(r.looted)}</td><td class="num">${num(r.sold)}</td><td class="num">${num(r.quantity)}</td><td class="num">${r.sellable === false ? html`<span class="faint">Non revendu</span>` : money(r.price)}</td></tr>`)}</tbody>
           </table></div>
         </div>
       </section>

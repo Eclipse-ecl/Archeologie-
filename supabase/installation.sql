@@ -104,6 +104,7 @@ create table if not exists public.resources (
   name        text not null unique,
   icon        text not null default 'generic',
   price       int  not null default 0 check (price >= 0),
+  sellable    boolean not null default true,
   quantity    int  not null default 0 check (quantity >= 0),
   unit        text not null default 'unité',
   description text not null default '',
@@ -113,6 +114,17 @@ create table if not exists public.resources (
 );
 -- Les ressources n'ont plus de rareté
 alter table public.resources drop column if exists rarity;
+
+-- Ressources qui ne se revendent pas (le Sac de voleur) : pas de prix, refusées dans une vente.
+-- Sur une base déjà installée, la colonne arrive ici, et un Sac de voleur créé à la main passe « ne se revend pas » une seule fois.
+do $$
+begin
+  if not exists (select 1 from information_schema.columns
+                 where table_schema = 'public' and table_name = 'resources' and column_name = 'sellable') then
+    alter table public.resources add column sellable boolean not null default true;
+    update public.resources set sellable = false, price = 0 where lower(btrim(name)) = 'sac de voleur';
+  end if;
+end $$;
 
 insert into public.resources (name, icon, price, sort_order) values
   ('Chakra métal',   'chakra',  500, 1),
@@ -130,6 +142,14 @@ select v.name, v.icon, v.price, (select coalesce(max(sort_order), 0) from public
 from (values (1, 'Lingot de fer',    'lingot-fer',    150),
              (2, 'Lingot de titane', 'lingot-titane', 600),
              (3, 'Lingot d''or',     'lingot-or',     900)) as v(n, name, icon, price)
+where not exists (select 1 from public.resources r where lower(btrim(r.name)) = lower(v.name));
+
+-- Peau, Cuivre et Sac de voleur, ajoutés après coup de la même façon. Le sac ne se revend pas.
+insert into public.resources (name, icon, price, sellable, sort_order)
+select v.name, v.icon, v.price, v.sellable, (select coalesce(max(sort_order), 0) from public.resources) + v.n
+from (values (1, 'Peau',          'peau',   35, true),
+             (2, 'Cuivre',        'cuivre', 80, true),
+             (3, 'Sac de voleur', 'sac',     0, false)) as v(n, name, icon, price, sellable)
 where not exists (select 1 from public.resources r where lower(btrim(r.name)) = lower(v.name));
 
 -- Atlas : lieux d'expédition (utilisés pour le tirage quotidien)
@@ -1626,6 +1646,7 @@ declare
   v_num   bigint;
   v_total bigint;
   v_bad   record;
+  v_keep  text;
   v_stock boolean := coalesce(p_from_stock, true);
 begin
   if not public.can_manage_stock() then
@@ -1633,6 +1654,14 @@ begin
   end if;
   if p_items is null or jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) = 0 then
     raise exception 'Ajoute au moins une ressource à vendre.';
+  end if;
+  select r.name into v_keep
+  from jsonb_to_recordset(p_items) as x(resource_id uuid, quantity int, unit_price int)
+  join public.resources r on r.id = x.resource_id
+  where x.quantity > 0 and not r.sellable
+  limit 1;
+  if v_keep is not null then
+    raise exception '% ne se revend pas : retire-le de la vente.', v_keep;
   end if;
   perform pg_advisory_xact_lock(424242);
 
@@ -1700,7 +1729,7 @@ begin
   with ch as (
     update public.resources r set price = x.price::int
     from jsonb_to_recordset(p_prices) as x(id uuid, price bigint)
-    where r.id = x.id and r.price <> x.price
+    where r.id = x.id and r.sellable and r.price <> x.price
     returning r.name, r.price
   )
   select count(*), string_agg(format('%s à %s', name, public._money(price)), ', ' order by name)
@@ -1737,35 +1766,46 @@ begin
   perform public._log('vente.annulee', format('a annulé la vente n°%s', s.num), '#/tresorerie');
 end $$;
 
--- Ancienne version, avec la rareté des ressources
+-- Anciennes versions : avec la rareté, puis sans le réglage « se revend »
 drop function if exists public.save_resource(uuid, text, text, text, int, text, text, int, boolean);
+drop function if exists public.save_resource(uuid, text, text, int, text, text, int, boolean);
 create or replace function public.save_resource(p_id uuid, p_name text, p_icon text, p_price int,
                                                 p_unit text default 'unité', p_description text default '',
-                                                p_sort int default 0, p_active boolean default true)
+                                                p_sort int default 0, p_active boolean default true,
+                                                p_sellable boolean default true)
 returns uuid language plpgsql security definer set search_path = public as $$
 declare
-  me    public.profiles := public._gerance();
-  old_r public.resources;
-  v_id  uuid;
+  me     public.profiles := public._gerance();
+  old_r  public.resources;
+  v_id   uuid;
+  v_sell boolean := coalesce(p_sellable, true);
 begin
   if char_length(btrim(coalesce(p_name, ''))) < 2 then raise exception 'Nom de ressource trop court.'; end if;
   if coalesce(p_price, -1) < 0 then raise exception 'Prix invalide.'; end if;
+  -- Une ressource qui ne se revend pas n'a pas de prix
+  if not v_sell then p_price := 0; end if;
   if p_id is null then
-    insert into public.resources (name, icon, price, unit, description, sort_order, active)
-    values (btrim(p_name), coalesce(nullif(p_icon, ''), 'generic'), p_price,
+    insert into public.resources (name, icon, price, sellable, unit, description, sort_order, active)
+    values (btrim(p_name), coalesce(nullif(p_icon, ''), 'generic'), p_price, v_sell,
             coalesce(nullif(btrim(p_unit), ''), 'unité'), coalesce(p_description, ''), coalesce(p_sort, 0),
             coalesce(p_active, true))
     returning id into v_id;
-    perform public._log('ressource.ajoutee', format('a ajouté la ressource %s (%s)', btrim(p_name), public._money(p_price)),
+    perform public._log('ressource.ajoutee',
+                        format('a ajouté la ressource %s (%s)', btrim(p_name),
+                               case when v_sell then public._money(p_price) else 'ne se revend pas' end),
                         '#/entrepot');
   else
     select * into old_r from public.resources where id = p_id for update;
     if old_r.id is null then raise exception 'Ressource introuvable.'; end if;
     update public.resources set
-      name = btrim(p_name), icon = coalesce(nullif(p_icon, ''), icon), price = p_price, unit = coalesce(nullif(btrim(p_unit), ''), unit), description = coalesce(p_description, ''),
+      name = btrim(p_name), icon = coalesce(nullif(p_icon, ''), icon), price = p_price, sellable = v_sell,
+      unit = coalesce(nullif(btrim(p_unit), ''), unit), description = coalesce(p_description, ''),
       sort_order = coalesce(p_sort, sort_order), active = coalesce(p_active, active)
     where id = p_id returning id into v_id;
-    if old_r.price <> p_price then
+    if old_r.sellable and not v_sell then
+      perform public._log('ressource.prix', format('a retiré %s des ventes : elle ne se revend plus', btrim(p_name)),
+                          '#/entrepot');
+    elsif old_r.price <> p_price then
       perform public._log('ressource.prix',
         format('a fixé le prix de %s à %s (avant : %s)', btrim(p_name), public._money(p_price), public._money(old_r.price)),
         '#/entrepot');
@@ -2229,7 +2269,7 @@ begin
     'reserve', s.treasury_reserve,
     'stock_value', (select coalesce(sum(quantity::bigint * price), 0) from public.resources where active),
     'stock', coalesce((select jsonb_agg(jsonb_build_object('id', id, 'name', name, 'icon', icon,
-                                                           'quantity', quantity, 'price', price)
+                                                           'quantity', quantity, 'price', price, 'sellable', sellable)
                                         order by sort_order, name)
                        from public.resources where active), '[]'::jsonb),
     'month_sales', (select coalesce(sum(amount), 0) from public.treasury
@@ -2340,7 +2380,7 @@ begin
       left join public.participation_reviews r on r.expedition_id = ep.expedition_id and r.user_id = ep.user_id
       where ep.expedition_id = p_id), '[]'::jsonb),
     'loot', coalesce((select jsonb_agg(jsonb_build_object('resource_id', r.id, 'name', r.name, 'icon', r.icon,
-                                                          'quantity', l.quantity, 'price', r.price,
+                                                          'quantity', l.quantity, 'price', r.price, 'sellable', r.sellable,
                                                           'value', l.quantity::bigint * r.price)
                                        order by r.sort_order, r.name)
                       from public.expedition_loot l join public.resources r on r.id = l.resource_id
@@ -2374,7 +2414,7 @@ begin
                       and not exists (select 1 from public.expedition_participants x
                                       where x.expedition_id = p_id and x.user_id = p.id)), '[]'::jsonb) end,
     'resources', coalesce((select jsonb_agg(jsonb_build_object('id', r.id, 'name', r.name, 'icon', r.icon,
-                                                               'price', r.price)
+                                                               'price', r.price, 'sellable', r.sellable)
                                             order by r.sort_order, r.name)
                            from public.resources r where r.active), '[]'::jsonb),
     'locations', case when v_manage then coalesce((select jsonb_agg(jsonb_build_object('id', l.id, 'name', l.name)
@@ -2437,7 +2477,7 @@ begin
                                          where status = 'cloturee' and payroll_id is null) end,
         'pending', case when v_full then (select coalesce(sum(estimate), 0) from parts where status = 'terminee') end
       ),
-      'loot', coalesce((select jsonb_agg(jsonb_build_object('name', r.name, 'icon', r.icon,
+      'loot', coalesce((select jsonb_agg(jsonb_build_object('name', r.name, 'icon', r.icon, 'sellable', r.sellable,
                                                             'quantity', q.qty, 'value', q.qty * r.price)
                                          order by r.sort_order, r.name)
                         from (select l.resource_id, sum(l.quantity)::bigint as qty from public.expedition_loot l
@@ -2788,7 +2828,8 @@ begin
                        order by p.created_at desc)
       from public.payrolls p), '[]'::jsonb),
     'resources', coalesce((select jsonb_agg(jsonb_build_object('id', r.id, 'name', r.name, 'icon', r.icon,
-                                                               'price', r.price, 'quantity', r.quantity)
+                                                               'price', r.price, 'quantity', r.quantity,
+                                                               'sellable', r.sellable)
                                             order by r.sort_order, r.name)
                            from public.resources r where r.active), '[]'::jsonb)
   );
@@ -2993,7 +3034,7 @@ begin
                            date_trunc('week', now() at time zone v_tz), interval '1 week') as w(wk)), '[]'::jsonb),
     'resources', coalesce((
       select jsonb_agg(jsonb_build_object('id', r.id, 'name', r.name, 'icon', r.icon, 'price', r.price,
-               'quantity', r.quantity,
+               'sellable', r.sellable, 'quantity', r.quantity,
                'looted', (select coalesce(sum(l.quantity), 0) from public.expedition_loot l
                           join public.expeditions e on e.id = l.expedition_id
                           where l.resource_id = r.id and e.status = 'cloturee'),

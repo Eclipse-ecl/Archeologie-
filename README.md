@@ -81,7 +81,9 @@ Un rendez-vous peut revenir chaque semaine, avec ou sans date de fin. « Annuler
 
 ### Entrepôt et ventes
 
-Ressources de départ : chakra métal, minerai de fer, titane, pépite d'or, charbon, résine et bois. Les prix de départ sont des exemples.
+Ressources de départ : chakra métal, minerai de fer, titane, pépite d'or, charbon, résine, bois, les lingots de fer, de titane et d'or, la peau et le cuivre. Les prix de départ sont des exemples.
+
+Le sac de voleur entre dans l'entrepôt et dans le butin, mais il ne se revend pas : il n'a pas de prix et une vente le refuse. Dans Gérance → Ressources, le réglage « Se revend » fait la même chose pour n'importe quelle ressource.
 
 Rayonnement et la Gérance :
 

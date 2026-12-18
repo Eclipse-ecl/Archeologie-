@@ -129,6 +129,9 @@ export function defsSprite() {
     <linearGradient id="ra-lfe" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9a958f"/><stop offset="1" stop-color="#4b4743"/></linearGradient>
     <linearGradient id="ra-lti" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e3ebf3"/><stop offset="1" stop-color="#7f94a8"/></linearGradient>
     <linearGradient id="ra-lor" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffdc7d"/><stop offset="1" stop-color="#c08a26"/></linearGradient>
+    <linearGradient id="ra-pe" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e6b47c"/><stop offset=".55" stop-color="#b37440"/><stop offset="1" stop-color="#6f4122"/></linearGradient>
+    <linearGradient id="ra-cu" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffd2ad"/><stop offset=".45" stop-color="#e2864b"/><stop offset="1" stop-color="#8a3a17"/></linearGradient>
+    <linearGradient id="ra-sac" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e6cb98"/><stop offset=".55" stop-color="#b48a55"/><stop offset="1" stop-color="#76532f"/></linearGradient>
     <linearGradient id="ra-ge" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a77a48"/><stop offset="1" stop-color="#6b4a2b"/></linearGradient>
     <linearGradient id="ch-wood" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8a5a33"/><stop offset="1" stop-color="#4e301b"/></linearGradient>
     <linearGradient id="ch-wood2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9c6a3e"/><stop offset="1" stop-color="#5d3920"/></linearGradient>
@@ -207,6 +210,34 @@ const RES = {
     extra: '<path d="M37.2 23.2l2.6 3.4" stroke="#e9f2fb" stroke-width="1.2" stroke-linecap="round" opacity=".8"/>' }),
   'lingot-or': ingot({ front: 'url(#ra-lor)', top: '#fff0b5', side: '#9a6a17', edge: '#fffbe6', stamp: '#d8a540',
     extra: '<path d="M40 6.5l1.1 2.8 2.8 1.1-2.8 1.1-1.1 2.8-1.1-2.8-2.8-1.1 2.8-1.1z" fill="#fff3c4"/><circle cx="35.5" cy="12.5" r="1" fill="#fff3c4" opacity=".8"/>' }),
+  // Peau tannée, étendue à plat
+  peau: `<ellipse cx="24" cy="41" rx="15" ry="2.6" fill="#000" opacity=".3"/>
+    <path d="M24 6.5c1.8 0 3 .5 3.3 1.7l.7 2.3c1.8.3 3.6.1 5-.5l4.5-3.2c1.3-.4 2.1.8 1.5 2L35.5 14c.9 3.5 1.1 7 .5 10-.4 2.5-.8 4-1 4.6l4 3.4c.8 1 0 3.4-1.2 3l-5.3-2.5c-1.5 1.1-2.9 2.1-3.7 2.7l-3.4 4.4c-.5 1-2.3 1-2.8 0l-3.4-4.4c-.8-.6-2.2-1.6-3.7-2.7L10.2 35c-1.2.4-2-2-1.2-3l4-3.4c-.2-.6-.6-2.1-1-4.6-.6-3-.4-6.5.5-10L9 8.8c-.6-1.2.2-2.4 1.5-2l4.5 3.2c1.4.6 3.2.8 5 .5l.7-2.3c.3-1.2 1.5-1.7 3.3-1.7z" fill="url(#ra-pe)"/>
+    <ellipse cx="24" cy="23.5" rx="8" ry="10" fill="#6f4122" opacity=".22"/>
+    <path d="M24 12v22" stroke="#5b3318" stroke-width="1.6" stroke-linecap="round" opacity=".45"/>
+    <path d="M17.5 17.5c-1 2.2-1.3 4.6-1 7" fill="none" stroke="#f6d2a2" stroke-width="1.6" stroke-linecap="round" opacity=".75"/>
+    <path d="M28 16.5l1.8.6M29 21.5l1.8.4M28.6 26.5l1.7.2" stroke="#5b3318" stroke-width="1" stroke-linecap="round" opacity=".5"/>`,
+  // Minerai de cuivre, avec des taches de vert-de-gris
+  cuivre: `<ellipse cx="24" cy="39.5" rx="16" ry="3" fill="#000" opacity=".3"/>
+    <path d="M8 31l3-12 8-7 11-1 8 6 2 11-5 8-15 2z" fill="url(#ra-cu)"/>
+    <path d="M11 19l8-7 11-1 8 6-11 4z" fill="#ffe0c6" opacity=".45"/>
+    <path d="M27 21l11-4 2 11-5 8z" fill="#7a3011" opacity=".35"/>
+    <path d="M27 21l-4 16.5M11 19l16 2" stroke="#6e2a0e" stroke-width="1" opacity=".45"/>
+    <path d="M13 26.5c1.6-1.4 3.8-1.2 4.6.4.7 1.6-1 3.2-2.9 2.8-1.6-.3-2.6-1.9-1.7-3.2z" fill="#3fa58a"/>
+    <circle cx="31" cy="28.5" r="1.7" fill="#58c0a0"/><circle cx="21" cy="32.5" r="1.2" fill="#3a957d"/>
+    <circle cx="33.5" cy="19.5" r="1" fill="#6fd0b0"/>
+    <path d="M14.5 18.5l5-4.5" stroke="#fff4e8" stroke-width="1.4" stroke-linecap="round" opacity=".85"/>`,
+  // Sac de voleur : toile nouée par une corde, avec une boucle pour le porter
+  sac: `<ellipse cx="24" cy="41" rx="14.5" ry="2.8" fill="#000" opacity=".32"/>
+    <path d="M21.2 13.6c-1.4-6.4 7-6.4 5.6 0" fill="none" stroke="#d8b679" stroke-width="2.2" stroke-linecap="round"/>
+    <path d="M18.6 19c-5.6 2.4-9.6 7.6-9.2 13.4.3 4.6 4.6 7.4 14.6 7.4s14.3-2.8 14.6-7.4c.4-5.8-3.6-11-9.2-13.4z" fill="url(#ra-sac)"/>
+    <path d="M16.6 11.8c2.2 1.7 4.6 2.2 7.4 2.2s5.2-.5 7.4-2.2l-1.6 5.6c-1.6 1-10 1-11.6 0z" fill="#c9a46c"/>
+    <path d="M18 17.2c2.2 1.2 9.8 1.2 12 0l.4 2.4c-2.4 1.4-10.4 1.4-12.8 0z" fill="#e3c98f"/>
+    <path d="M19.6 17.8l1 2M22.6 18.3l.8 2M25.6 18.3l.8 2M28.6 17.8l.8 1.8" stroke="#8c6a3a" stroke-width=".9" stroke-linecap="round"/>
+    <path d="M20 21.5c-2 4.6-2.6 9.4-1.6 14M28 21.5c2 4.6 2.6 9.4 1.6 14" fill="none" stroke="#6b4a29" stroke-width="1.1" stroke-linecap="round" opacity=".45"/>
+    <path d="M13.2 27c-1 2.6-1 5 .2 7" fill="none" stroke="#f6e3bb" stroke-width="1.6" stroke-linecap="round" opacity=".7"/>
+    <path d="M30.6 19.4c3.4 1.6 5.4 4.6 5.8 8.4" fill="none" stroke="#5b3a1f" stroke-width="2" stroke-linecap="round"/>
+    <rect x="25.5" y="29" width="7" height="6" rx="1" transform="rotate(-8 29 32)" fill="#8f6a3e" stroke="#e3c98f" stroke-width=".8" stroke-dasharray="1.2 1"/>`,
   generic: `<ellipse cx="24" cy="40" rx="15" ry="3" fill="#000" opacity=".3"/>
     <rect x="9" y="13" width="30" height="25" rx="2.5" fill="url(#ra-ge)"/>
     <path d="M9 21.5h30M9 29.5h30" stroke="#4a321d" stroke-width="1.2"/>
@@ -216,7 +247,8 @@ const RES = {
 export const RESOURCE_ICONS = [
   ['chakra', 'Chakra métal'], ['fer', 'Minerai'], ['titane', 'Titane'], ['or', 'Or'],
   ['lingot-fer', 'Lingot de fer'], ['lingot-titane', 'Lingot de titane'], ['lingot-or', "Lingot d'or"],
-  ['charbon', 'Charbon'], ['resine', 'Résine'], ['bois', 'Bois'], ['generic', 'Caisse'],
+  ['charbon', 'Charbon'], ['resine', 'Résine'], ['bois', 'Bois'], ['peau', 'Peau'], ['cuivre', 'Cuivre'], ['sac', 'Sac'],
+  ['generic', 'Caisse'],
 ];
 export function resArt(key, cls = 'res-art') {
   return raw(`<svg class="${cls}" viewBox="0 0 48 48" aria-hidden="true" focusable="false">${RES[key] || RES.generic}</svg>`);

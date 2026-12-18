@@ -121,7 +121,7 @@ export async function render(ctx) {
         <section class="card">
           <div class="card-h"><h2>${icon('coins')}Butin rapporté</h2>${lootTotal ? html`<span class="badge gold">${money(lootTotal)}</span>` : ''}</div>
           <div class="card-b">${d.loot.length ? html`<ul class="list">${join(d.loot, (l) => html`<li>${resArt(l.icon)}<span class="grow"><b>${l.name}</b></span>
-              <span class="tnum">× ${num(l.quantity)}</span><span class="tnum faint" style="min-width:90px;text-align:right">${money(l.value)}</span></li>`)}</ul>`
+              <span class="tnum">× ${num(l.quantity)}</span><span class="tnum faint" style="min-width:90px;text-align:right">${l.sellable === false ? 'Non revendu' : money(l.value)}</span></li>`)}</ul>`
             : emptyState({ icon: 'coins', text: 'Le butin des expéditions clôturées apparaîtra ici.', small: true })}</div>
         </section>
         ${full ? html`<section class="card">

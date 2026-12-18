@@ -478,20 +478,32 @@ function openResourceModal(r, onDone) {
       <div class="field"><span class="label">Icône</span>
         <div class="icon-pick">${join(RESOURCE_ICONS, ([k, l]) => html`<label><input type="radio" name="icon" value="${k}"${attr(cur === k, 'checked')}><span>${resArt(k)}<small>${l}</small></span></label>`)}</div></div>
       <div class="form-row three">
-        <div class="field"><label for="r-p">Prix de vente</label><div class="input-group"><input class="input num" id="r-p" name="price" type="number" min="0" step="1" inputmode="numeric" required data-num value="${r ? r.price : ''}"><span class="addon">${currency()}</span></div></div>
+        <div class="field"><label for="r-p">Prix de vente</label><div class="input-group"><input class="input num" id="r-p" name="price" type="number" min="0" step="1" inputmode="numeric" required data-num value="${r ? r.price : ''}"${attr(r && r.sellable === false, 'disabled')}><span class="addon">${currency()}</span></div></div>
         <div class="field"><label for="r-u">Unité</label><input class="input" id="r-u" name="unit" maxlength="20" value="${r ? r.unit : 'unité'}"></div>
         <div class="field"><label for="r-s">Ordre d'affichage</label><input class="input num" id="r-s" name="sort" type="number" step="1" data-num value="${r ? r.sort_order : 0}"></div>
       </div>
       <div class="field"><label for="r-d">Description</label><textarea class="textarea" id="r-d" name="description" maxlength="500" style="min-height:70px">${r ? r.description : ''}</textarea></div>
+      <label class="switch"><input type="checkbox" name="sellable" data-sellable${attr(!r || r.sellable !== false, 'checked')}><span>Se revend : elle a un prix et peut entrer dans une vente</span></label>
       <label class="switch"><input type="checkbox" name="active"${attr(!r || r.active, 'checked')}><span>Active : visible dans l'entrepôt, le butin et les ventes</span></label>
     </div>`,
     submit: r ? 'Enregistrer' : 'Ajouter',
+    onMount: (dlg) => {
+      const sell = dlg.querySelector('[data-sellable]');
+      const price = dlg.querySelector('#r-p');
+      sell.addEventListener('change', () => {
+        price.disabled = !sell.checked;
+        if (!sell.checked) price.value = '0';
+      });
+    },
     onSubmit: async (f, v) => {
       if (!v.name || v.name.length < 2) throw new Error('Donne un nom à la ressource.');
-      if (v.price == null || v.price < 0) throw new Error('Indique un prix de vente.');
+      const sellable = !!v.sellable;
+      const price = sellable ? v.price : 0;
+      if (price == null || price < 0) throw new Error('Indique un prix de vente.');
       await rpc('save_resource', {
-        p_id: r ? r.id : null, p_name: v.name, p_icon: v.icon || 'generic', p_price: Math.round(v.price),
+        p_id: r ? r.id : null, p_name: v.name, p_icon: v.icon || 'generic', p_price: Math.round(price),
         p_unit: v.unit || 'unité', p_description: v.description || '', p_sort: Math.round(v.sort || 0), p_active: !!v.active,
+        p_sellable: sellable,
       });
       toast(r ? 'Ressource mise à jour.' : 'Ressource ajoutée.');
       await onDone();
@@ -508,7 +520,7 @@ function resourcesTab(d) {
         <thead><tr><th>Ressource</th><th class="num">Prix</th><th class="num">En stock</th><th>État</th><th></th></tr></thead>
         <tbody>${join(d.resources, (r) => html`<tr${attr(!r.active, 'class', 'faint')}>
           <td class="lead"><span class="row">${resArt(r.icon)}<span><b>${r.name}</b><span class="xsmall faint" style="display:block">par ${r.unit}</span></span></span></td>
-          <td class="num" data-label="Prix"><b>${money(r.price)}</b></td>
+          <td class="num" data-label="Prix">${r.sellable === false ? html`<span class="faint">Ne se revend pas</span>` : html`<b>${money(r.price)}</b>`}</td>
           <td class="num" data-label="En stock">${num(r.quantity)}</td>
           <td data-label="État">${r.active ? html`<span class="badge good">Active</span>` : html`<span class="badge plain">Désactivée</span>`}</td>
           <td class="actions"><button class="btn btn-ghost btn-xs" data-act="edit-res" data-id="${r.id}">${icon('edit', 'ico-sm')}Modifier</button>

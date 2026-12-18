@@ -8,7 +8,8 @@ import { pageHead, stat, emptyState } from '../ui.js';
 
 // ───────── Vente (réutilisée par la trésorerie et la page Rayonnement) ─────────
 export function openSaleModal(resources, onDone, preset) {
-  const res = (resources || []).filter((r) => r.active !== false);
+  // Les ressources qui ne se revendent pas (le Sac de voleur) ne sont pas proposées
+  const res = (resources || []).filter((r) => r.active !== false && r.sellable !== false);
   const opts = (sel) => join(res, (r) => html`<option value="${r.id}" data-price="${r.price}" data-qty="${r.quantity}"${attr(sel === r.id, 'selected')}>${r.name} (${num(r.quantity)} en stock)</option>`);
   const line = (rid) => {
     const r = res.find((x) => x.id === rid) || res[0];
@@ -145,7 +146,7 @@ export function openMoveModal(resources, onDone, preset) {
 
 // ───────── Prix de vente (Rayonnement et Gérance) ─────────
 export function openPricesModal(resources, onDone) {
-  const res = (resources || []).filter((r) => r.active !== false);
+  const res = (resources || []).filter((r) => r.active !== false && r.sellable !== false);
   openModal({
     title: 'Prix de vente des ressources',
     icon: 'coins',
@@ -284,15 +285,18 @@ export async function render(ctx) {
         <div class="qty"><b>${num(r.quantity)}</b><span>${r.unit === 'unité' ? (r.quantity > 1 ? 'unités' : 'unité') : r.unit}</span>
           ${low ? html`<span class="badge warn low-tag">${icon('alert', 'ico-sm')}${r.quantity ? 'Stock bas' : 'Épuisé'}</span>` : ''}
           ${!r.active ? html`<span class="badge plain low-tag">Désactivée</span>` : ''}</div>
-        <dl class="facts">
+        ${r.sellable === false ? html`<dl class="facts">
+          <div><dt>Prix de vente</dt><dd class="faint">Ne se revend pas</dd></div>
+          <div><dt>Rapporté (total)</dt><dd>${num(r.looted)}</dd></div>
+        </dl>` : html`<dl class="facts">
           <div><dt>Prix de vente</dt><dd>${money(r.price)}</dd></div>
           <div><dt>Valeur</dt><dd>${money(r.value)}</dd></div>
           <div><dt>Rapporté (total)</dt><dd>${num(r.looted)}</dd></div>
           <div><dt>Vendu (total)</dt><dd>${num(r.sold)}</dd></div>
-        </dl>
+        </dl>`}
         ${r.description ? html`<p class="small muted">${r.description}</p>` : ''}
         ${can && r.active ? html`<div class="actions">
-          <button class="btn btn-outline btn-sm" data-act="sell" data-id="${r.id}"${attr(!r.quantity, 'disabled')}>${icon('receipt', 'ico-sm')}Vendre</button>
+          ${r.sellable === false ? '' : html`<button class="btn btn-outline btn-sm" data-act="sell" data-id="${r.id}"${attr(!r.quantity, 'disabled')}>${icon('receipt', 'ico-sm')}Vendre</button>`}
           <button class="btn btn-ghost btn-sm" data-act="move" data-id="${r.id}">${icon('sliders', 'ico-sm')}Mouvement</button></div>` : ''}
       </article>`;
     })}</div>
@@ -317,7 +321,8 @@ export async function render(ctx) {
       <section class="card">
         <div class="card-h"><h2>${icon('coins')}Prix de vente</h2>${can ? html`<button class="btn btn-outline btn-sm" data-act="prices">${icon('edit', 'ico-sm')}Modifier</button>` : ''}</div>
         <div class="card-b">
-          <ul class="list">${join(activeRes, (r) => html`<li>${resArt(r.icon)}<span class="grow">${r.name}</span><b class="tnum nowrap">${money(r.price)}</b></li>`)}</ul>
+          <ul class="list">${join(activeRes.filter((r) => r.sellable !== false), (r) => html`<li>${resArt(r.icon)}<span class="grow">${r.name}</span><b class="tnum nowrap">${money(r.price)}</b></li>`)}</ul>
+          ${activeRes.some((r) => r.sellable === false) ? html`<p class="xsmall faint mt">Ne se revend pas : ${activeRes.filter((r) => r.sellable === false).map((r) => r.name).join(', ')}.</p>` : ''}
           <div class="kicker-line mt-lg"><h2>Derniers changements</h2></div>
           ${d.prices.length ? html`<ul class="list">${join(d.prices.slice(0, 8), (h) => html`<li>
               <div class="grow" style="min-width:0"><b>${h.resource}</b><div class="xsmall faint">${h.actor ? h.actor.display_name : 'Système'} · ${fmtRel(h.created_at)}</div></div>
