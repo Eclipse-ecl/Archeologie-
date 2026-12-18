@@ -37,6 +37,7 @@ export async function render(ctx) {
 
   ctx.root.innerHTML = String(html`
     ${pageHead({
+      icon: 'compass',
       eyebrow: 'Registre des sorties',
       title: 'Expéditions',
       desc: "Chaque expédition rejoint le casier de ses participants avec sa durée, le butin rapporté et l'avis du chef d'expédition.",

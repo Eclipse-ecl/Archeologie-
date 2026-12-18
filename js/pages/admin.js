@@ -791,7 +791,7 @@ export async function render(ctx) {
   const d = await rpc('get_admin');
   const badges = { inscriptions: d.pending.length, paie: d.counts.unpaid_members ?? d.counts.unpaid };
   ctx.root.innerHTML = String(html`
-    ${pageHead({ eyebrow: 'Direction', title: 'Gérance', desc: 'Membres, inscriptions et rôles, paie, ressources et réglages de la section.' })}
+    ${pageHead({ icon: 'crown', eyebrow: 'Direction', title: 'Gérance', desc: 'Membres, inscriptions et rôles, paie, ressources et réglages de la section.' })}
     <nav class="tabs" aria-label="Rubriques de la Gérance">${join(TABS, ([k, l, ic]) => html`<a href="${k === 'membres' ? '#/gerance' : `#/gerance/${k}`}" class="${k === tab ? 'on' : ''}"${attr(k === tab, 'aria-current', 'page')}>${icon(ic, 'ico-sm')}${l}${badges[k] ? html`<span class="n">${badges[k]}</span>` : ''}</a>`)}</nav>
     <div data-tab>${tab === 'membres' ? membersTab(d) : tab === 'inscriptions' ? inscriptionsTab(d) : tab === 'roles' ? rolesTab(d) : tab === 'ressources' ? resourcesTab(d) : tab === 'parametres' ? settingsTab(d)
       : tab === 'systeme' ? systemTab(d) : tab === 'journal' ? html`<section class="card"><div class="card-b">

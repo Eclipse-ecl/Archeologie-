@@ -7,6 +7,20 @@ import { icon, resArt } from '../icons.js';
 import { pageHead, stat, emptyState } from '../ui.js';
 
 // ───────── Vente (réutilisée par la trésorerie et la page Rayonnement) ─────────
+// Remise accordée sur une vente : la base applique le même taux et le même arrondi
+export const DISCOUNT = 10;
+export const discounted = (t) => Math.round((Number(t) || 0) * (100 - DISCOUNT) / 100);
+
+// Raison de la remise, sous les ressources d'une vente
+export const discountNote = (s) => (s.discount_pct
+  ? html`<div class="disc-note">${icon('tag', 'ico-sm')}<span><b>Remise de ${s.discount_pct} %</b>${s.gross ? html` (${money(Number(s.gross) - Number(s.total))} en moins)` : ''} : ${s.discount_reason || 'raison non précisée'}</span></div>`
+  : '');
+
+// Montant d'une vente : avec une remise, le prix d'avant est barré au-dessus
+export const saleAmount = (s, cls) => (s.discount_pct && s.gross
+  ? html`<span class="sale-amount"><s class="tnum">${money(s.gross)}</s><b class="${cls}">${money(s.total)}</b></span>`
+  : html`<b class="${cls}">${money(s.total)}</b>`);
+
 export function openSaleModal(resources, onDone, preset) {
   // Les ressources qui ne se revendent pas (le Sac de voleur) ne sont pas proposées
   const res = (resources || []).filter((r) => r.active !== false && r.sellable !== false);
@@ -38,11 +52,18 @@ export function openSaleModal(resources, onDone, preset) {
         <div class="field"><label for="s-n">Note</label><input class="input" id="s-n" name="note" maxlength="500" placeholder="Facultatif"></div>
       </div>
       <label class="check"><input type="checkbox" name="outside"><span><b>Vente hors entrepôt</b><br>Les ressources ont été vendues en jeu sans passer par le stock du site : la vente est notée et l'argent entre en trésorerie, le stock ne bouge pas.</span></label>
-      <div class="cart-total"><span class="muted">Total de la vente</span><b data-total>0</b></div>
+      <label class="check"><input type="checkbox" name="discount" data-discount><span><b>Remise de ${DISCOUNT} %</b><br>L'acheteur paie ${DISCOUNT} % de moins sur toute la vente. La raison est obligatoire, elle reste écrite dans la liste des ventes.</span></label>
+      <div class="field disc-reason" data-reason hidden><label for="s-r">Raison de la remise</label>
+        <input class="input" id="s-r" name="discount_reason" maxlength="200" placeholder="Ex. allié de la section, gros achat, client fidèle" disabled></div>
+      <div class="cart-total"><span class="muted">Total de la vente</span>
+        <span class="cart-amounts"><s class="tnum" data-gross hidden>0</s><b data-total>0</b></span></div>
+      <p class="xsmall gold right" data-disc-line hidden></p>
     </div>`,
     submit: 'Valider la vente',
     onMount: (dlg) => {
       const lines = dlg.querySelector('[data-lines]');
+      const disc = dlg.querySelector('[data-discount]');
+      const reason = dlg.querySelector('[data-reason]');
       const recalc = () => {
         let t = 0;
         lines.querySelectorAll('[data-line]').forEach((l) => {
@@ -50,10 +71,25 @@ export function openSaleModal(resources, onDone, preset) {
           l.querySelector('[data-sub]').textContent = num(sub);
           t += sub;
         });
-        dlg.querySelector('[data-total]').textContent = money(t);
+        const net = disc.checked ? discounted(t) : t;
+        const gross = dlg.querySelector('[data-gross]');
+        gross.hidden = !disc.checked;
+        gross.textContent = money(t);
+        dlg.querySelector('[data-total]').textContent = money(net);
+        const dl = dlg.querySelector('[data-disc-line]');
+        dl.hidden = !disc.checked;
+        dl.textContent = `Remise de ${DISCOUNT} % : ${money(t - net)} en moins`;
       };
       dlg.addEventListener('input', recalc);
       dlg.addEventListener('change', (e) => {
+        if (e.target === disc) {
+          const inp = reason.querySelector('input');
+          reason.hidden = !disc.checked;
+          inp.disabled = !disc.checked;
+          inp.required = disc.checked;
+          if (disc.checked) inp.focus();
+          recalc();
+        }
         if (e.target.name === 'res') {
           const o = e.target.selectedOptions[0];
           e.target.closest('[data-line]').querySelector('[name=price]').value = o.dataset.price;
@@ -97,8 +133,17 @@ export function openSaleModal(resources, onDone, preset) {
           if (r && n > r.quantity) throw new Error(`Stock insuffisant pour ${r.name} : ${num(r.quantity)} en stock. Coche « Vente hors entrepôt » si ces ressources ne sont pas passées par le stock du site.`);
         }
       }
-      const total = items.reduce((a, x) => a + x.quantity * x.unit_price, 0);
-      await rpc('record_sale', { p_items: items, p_buyer: d.buyer || '', p_note: d.note || '', p_from_stock: fromStock });
+      const args = { p_items: items, p_buyer: d.buyer || '', p_note: d.note || '', p_from_stock: fromStock };
+      let total = items.reduce((a, x) => a + x.quantity * x.unit_price, 0);
+      if (d.discount) {
+        const why = String(d.discount_reason || '').trim();
+        if (why.length < 2) throw new Error(`Indique la raison de la remise de ${DISCOUNT} %.`);
+        // Envoyée seulement quand la case est cochée : sans remise, l'appel reste celui d'avant
+        args.p_discount = true;
+        args.p_discount_reason = why;
+        total = discounted(total);
+      }
+      await rpc('record_sale', args);
       toast(`Vente enregistrée : ${money(total)} ajoutés à la trésorerie.`);
       if (onDone) await onDone();
     },
@@ -263,6 +308,7 @@ export async function render(ctx) {
 
   ctx.root.innerHTML = String(html`
     ${pageHead({
+      icon: 'crate',
       eyebrow: 'Logistique',
       title: 'Entrepôt',
       desc: "Le stock de la section. Le butin des expéditions y entre à la clôture, les ventes en sortent et remplissent la trésorerie.",
@@ -311,8 +357,9 @@ export async function render(ctx) {
               <div class="row-wrap"><b>${s.buyer || 'Acheteur non précisé'}</b>${s.from_stock ? '' : html`<span class="badge info">Hors entrepôt</span>`}${s.cancelled_at ? html`<span class="badge warn">Annulée</span>` : ''}</div>
               <div class="xsmall faint">${fmtDateTime(s.created_at)}${s.seller ? ` · par ${s.seller.display_name}` : ''}${s.note ? ` · ${s.note}` : ''}</div>
               <div class="row-wrap" style="margin-top:8px">${join(s.items, (it) => html`<span class="badge plain" style="padding-left:3px">${resArt(it.icon)}${num(it.quantity)} × ${it.name} à ${money(it.unit_price)}</span>`)}</div>
+              ${discountNote(s)}
             </div>
-            <b class="tnum nowrap${s.cancelled_at ? ' strike' : ' amount-pos'}">${money(s.total)}</b>
+            ${saleAmount(s, `tnum nowrap${s.cancelled_at ? ' strike' : ' amount-pos'}`)}
           </li>`)}</ul>
           ${d.sales.length > 8 ? html`<div class="center mt"><button class="btn btn-ghost btn-sm" data-act="more-sales">${icon('chev-d', 'ico-sm')}Afficher les ${d.sales.length - 8} ventes précédentes</button></div>` : ''}`
           : emptyState({ icon: 'receipt', title: 'Aucune vente', text: "Chaque vente notée ici retire les ressources du stock et ajoute l'argent à la trésorerie.", small: true,

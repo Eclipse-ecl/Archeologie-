@@ -4,7 +4,7 @@ import {
   TIERS, STATUS, ROLES, DANGER, openModal, rpc, q, sb, toast, go, busy, toLocalInput, fromLocalInput,
   isGerance, inBranch, branchesOf,
 } from './core.js';
-import { icon, stars, star } from './icons.js';
+import { icon, stars, star, sealArt, ornament } from './icons.js';
 
 export const safeColor = (c) => (/^#[0-9a-f]{3,8}$/i.test(String(c || '')) ? c : '#e2bd6b');
 
@@ -79,11 +79,14 @@ export function difficulty(n) {
   return html`<span class="diff" role="img" aria-label="Difficulté ${d} sur 5" title="Difficulté ${d}/5">${raw(s)}</span>`;
 }
 
-export function pageHead({ eyebrow, title, desc, actions }) {
+// En-tête de page : sur-titre, titre, filet orné, description, et un sceau gravé de l'icône de la page en fond
+export function pageHead({ eyebrow, title, desc, actions, icon: ic }) {
   return html`<header class="page-head">
+    ${ic ? html`<div class="ph-seal" aria-hidden="true">${sealArt(ic)}</div>` : ''}
     <div class="titles">
       ${eyebrow ? html`<div class="eyebrow">${eyebrow}</div>` : ''}
       <h1 class="page-title">${title}</h1>
+      <span class="ph-orn" aria-hidden="true">${ornament()}</span>
       ${desc ? html`<p class="page-desc">${desc}</p>` : ''}
     </div>
     ${actions ? html`<div class="page-actions">${actions}</div>` : ''}

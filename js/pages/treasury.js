@@ -6,7 +6,7 @@ import {
 import { icon, coinsArt, resArt } from '../icons.js';
 import { pageHead, emptyState } from '../ui.js';
 import { columnChart, wireCharts } from '../charts.js';
-import { openSaleModal } from './stock.js';
+import { openSaleModal, discountNote } from './stock.js';
 
 const MONTHS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
 const KIND_BADGE = { vente: 'good', apport: 'good', salaires: 'gold', economie: 'info', depense: 'bad', ajustement: 'plain', annulation: 'warn' };
@@ -57,6 +57,7 @@ export async function render(ctx) {
 
   ctx.root.innerHTML = String(html`
     ${pageHead({
+      icon: 'coins',
       eyebrow: 'Finances',
       title: 'Trésorerie',
       desc: "La section vend ses ressources pour payer les salaires. Ce qui reste après la paie est versé à l'économie.",
@@ -114,8 +115,9 @@ export async function render(ctx) {
             <div class="row-wrap"><b>Vente n°${s.num}</b>${s.buyer ? html`<span class="muted small">à ${s.buyer}</span>` : ''}${s.from_stock === false ? html`<span class="badge info">Hors entrepôt</span>` : ''}${s.cancelled_at ? html`<span class="badge warn">Annulée</span>` : ''}</div>
             <div class="xsmall faint">${fmtDateTime(s.created_at)}${s.seller ? ` · par ${s.seller.display_name}` : ''}${s.note ? ` · ${s.note}` : ''}</div>
             <div class="row-wrap mt" style="margin-top:8px">${join(s.items, (i) => html`<span class="badge plain" style="padding-left:3px">${resArt(i.icon)}${num(i.quantity)} × ${i.name} à ${money(i.unit_price)}</span>`)}</div>
+            ${discountNote(s)}
           </div>
-          <div class="stack-sm" style="justify-items:end"><span class="pay">${money(s.total)}</span>
+          <div class="stack-sm" style="justify-items:end">${s.discount_pct && s.gross ? html`<s class="xsmall faint tnum">${money(s.gross)}</s>` : ''}<span class="pay">${money(s.total)}</span>
             ${d.can_manage && !s.cancelled_at ? html`<button class="btn btn-ghost btn-xs" data-act="cancel-sale" data-id="${s.id}" data-num="${s.num}" data-stock="${s.from_stock === false ? 'no' : 'yes'}">Annuler</button>` : ''}</div>
         </li>`)}</ul>` : emptyState({ icon: 'receipt', title: 'Aucune vente', text: "Les ventes de ressources de l'entrepôt remplissent la trésorerie.", small: true,
           action: d.can_sell ? html`<button class="btn btn-gold btn-sm" data-act="sell">${icon('receipt', 'ico-sm')}Nouvelle vente</button>` : '' })}</div>

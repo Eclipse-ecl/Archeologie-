@@ -12,8 +12,63 @@
   <link rel="preload" href="assets/fonts/cinzel-normal-400-800-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="css/fonts.css">
   <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/fx.css">
 </head>
 <body>
+  <div id="intro" class="intro" aria-hidden="true">
+    <div class="intro-glow"></div>
+    <div class="intro-motes"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="intro-core">
+      <svg class="intro-seal" viewBox="0 0 128 128" focusable="false">
+        <defs>
+          <linearGradient id="in-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f7dea0"/><stop offset=".5" stop-color="#e2bd6b"/><stop offset="1" stop-color="#a8792f"/></linearGradient>
+          <radialGradient id="in-d" cx=".5" cy=".38" r=".7"><stop offset="0" stop-color="#2c2119"/><stop offset="1" stop-color="#110c09"/></radialGradient>
+        </defs>
+        <circle class="i-disc" cx="64" cy="64" r="61" fill="url(#in-d)"/>
+        <circle class="i-ring" cx="64" cy="64" r="61" fill="none" stroke="url(#in-g)" stroke-width="3" transform="rotate(-90 64 64)"/>
+        <g class="i-dots"><circle cx="64" cy="64" r="51.5" fill="none" stroke="url(#in-g)" stroke-width="1.2" stroke-dasharray="1.6 4.4" opacity=".85"/></g>
+        <circle class="i-inner" cx="64" cy="64" r="44" fill="none" stroke="url(#in-g)" stroke-width="1" transform="rotate(-90 64 64)"/>
+        <g class="i-star2"><path d="M64 40 L67 61 L88 64 L67 67 L64 88 L61 67 L40 64 L61 61 Z" fill="url(#in-g)" opacity=".45" transform="rotate(45 64 64)"/></g>
+        <g class="i-star">
+          <path d="M64 22 L70 58 L106 64 L70 70 L64 106 L58 70 L22 64 L58 58 Z" fill="url(#in-g)"/>
+          <path d="M64 22 L70 58 L64 64 Z M106 64 L70 70 L64 64 Z M64 106 L58 70 L64 64 Z M22 64 L58 58 L64 64 Z" fill="#1a130e" opacity=".28"/>
+        </g>
+        <g class="i-hub"><circle cx="64" cy="64" r="7.5" fill="#160f0b" stroke="url(#in-g)" stroke-width="2"/><circle cx="64" cy="64" r="2.4" fill="url(#in-g)"/></g>
+        <g class="i-gem" style="--i:0;transform-origin:64px 12.5px"><rect x="60" y="8.5" width="8" height="8" rx="1" transform="rotate(45 64 12.5)" fill="#7f8cff" stroke="#110c09" stroke-width="1.2"/></g>
+        <g class="i-gem" style="--i:1;transform-origin:115.5px 64px"><rect x="111.5" y="60" width="8" height="8" rx="1" transform="rotate(45 115.5 64)" fill="#d4506f" stroke="#110c09" stroke-width="1.2"/></g>
+        <g class="i-gem" style="--i:2;transform-origin:64px 115.5px"><rect x="60" y="111.5" width="8" height="8" rx="1" transform="rotate(45 64 115.5)" fill="#2fb5a0" stroke="#110c09" stroke-width="1.2"/></g>
+        <g class="i-gem" style="--i:3;transform-origin:12.5px 64px"><rect x="8.5" y="60" width="8" height="8" rx="1" transform="rotate(45 12.5 64)" fill="#df7a3a" stroke="#110c09" stroke-width="1.2"/></g>
+      </svg>
+      <p class="intro-kicker">Registre de la</p>
+      <p class="intro-title">Section Archéologique</p>
+      <div class="intro-rule"></div>
+      <p class="intro-branches"><span style="--c:#7f8cff;--i:0">Arcanes</span><span style="--c:#d4506f;--i:1">Vestiges</span><span style="--c:#2fb5a0;--i:2">Rayonnement</span><span style="--c:#df7a3a;--i:3">Exploration</span></p>
+      <p class="intro-wait">Ouverture du registre…</p>
+    </div>
+  </div>
+  <script>
+    // Animation d'ouverture : une fois par session, jamais si l'appareil demande moins d'animations.
+    (function () {
+      var el = document.getElementById('intro');
+      var seen = false;
+      try { seen = sessionStorage.getItem('archeo:intro') === '1'; } catch (e) { /* stockage bloqué */ }
+      var calm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (seen || calm) { el.parentNode.removeChild(el); return; }
+      try { sessionStorage.setItem('archeo:intro', '1'); } catch (e) { /* stockage bloqué */ }
+      window.__introT0 = performance.now();
+      document.documentElement.classList.add('intro-on');
+      el.classList.add('play');
+      var skip = function () { el.classList.add('skip'); };
+      el.addEventListener('pointerdown', skip);
+      document.addEventListener('keydown', skip, { once: true });
+      // Filet de sécurité si le site ne démarre pas
+      setTimeout(function () {
+        if (!el.isConnected) return;
+        document.documentElement.classList.remove('intro-on');
+        el.parentNode.removeChild(el);
+      }, 12000);
+    })();
+  </script>
   <div id="app">
     <div class="boot">
       <img class="boot-seal" src="assets/emblem.svg" alt="" width="88" height="88">

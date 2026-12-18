@@ -35,6 +35,7 @@ export async function render(ctx) {
 
   ctx.root.innerHTML = String(html`
     ${pageHead({
+      icon: 'book',
       eyebrow: 'Vestiges',
       title: 'Archives de la section',
       desc: "L'histoire de la section, écrite par la branche Vestiges, expédition après expédition.",

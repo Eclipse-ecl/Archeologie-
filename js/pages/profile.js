@@ -8,6 +8,7 @@ export async function render(ctx) {
   const me = state.me;
   ctx.root.innerHTML = String(html`
     ${pageHead({
+      icon: 'user',
       eyebrow: 'Compte',
       title: 'Mon profil',
       desc: 'Ce que les autres membres voient de toi, et ton mot de passe.',

@@ -124,6 +124,7 @@ export async function render(ctx) {
   const inDraw = locs.filter((l) => l.in_draw).length;
   ctx.root.innerHTML = String(html`
     ${pageHead({
+      icon: 'map',
       eyebrow: 'Cartographie',
       title: 'Atlas des lieux',
       desc: `Les lieux d'expédition connus de la section. ${plural(inDraw, 'lieu peut', 'lieux peuvent')} être tirés au sort pour l'expédition du jour.`,

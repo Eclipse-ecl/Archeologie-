@@ -1,6 +1,6 @@
 // Connexion et inscription (création de compte).
 import { sb, html, join, bind, usernameToEmail, normalizeLogin, friendly, state, q } from '../core.js';
-import { icon } from '../icons.js';
+import { icon, sceneArt } from '../icons.js';
 import { safeColor } from '../ui.js';
 
 const DEFAULT_BRANCHES = [
@@ -47,6 +47,9 @@ export async function renderAuth(container, { onLoggedIn }) {
   let mode = 'login';
 
   const art = html`<section class="auth-art">
+    <div class="auth-scene" aria-hidden="true">${sceneArt('xMidYMax slice')}<div class="lamp"></div>
+      <div class="twinkles"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="motes"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
     <img class="seal" src="assets/emblem.svg" alt="">
     <h1><span>Registre de la</span>${sectionName}</h1>
     <p class="lead">Les expéditions, les trouvailles, l'entrepôt et la paie de la section, au même endroit.</p>

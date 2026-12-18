@@ -1,12 +1,12 @@
 // Quartier général : expédition du jour, chiffres clés, expéditions en cours, annonces, journal.
 import {
   html, join, rpc, q, sb, state, bind, money, num, fmtDay, fmtRel, fmtDate, plural, toast, busy, go,
-  openModal, confirmBox, isGerance, inBranch, hours, esc,
+  openModal, confirmBox, isGerance, inBranch, hours, esc, ROLES, branchesOf, branchById,
 } from '../core.js';
-import { icon, chestArt, resArt } from '../icons.js';
+import { icon, chestArt, resArt, sceneArt } from '../icons.js';
 import {
   pageHead, expCard, expHandlers, stat, emptyState, who, avatar, avatars, tierBadge, statusBadge, dangerMeter,
-  openLaunchModal,
+  openLaunchModal, safeColor,
 } from '../ui.js';
 import { KINDS, shortDay, dayNum, timeRange, relDay, colorOf } from './planning.js';
 
@@ -129,11 +129,20 @@ export async function render(ctx) {
   const lowCount = (d.stock || []).filter((r) => r.quantity <= (state.settings?.stock_alert ?? 10)).length;
 
   ctx.root.innerHTML = String(html`
-    ${pageHead({
-      eyebrow: fmtDay(d.today),
-      title: `${greeting()}, ${me.display_name}`,
-      desc: "L'expédition du jour, ce qui est en cours, l'entrepôt et la caisse.",
-    })}
+    <section class="qg-hero">
+      ${sceneArt('xMaxYMax meet')}
+      <div class="twinkles" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      ${pageHead({
+        eyebrow: fmtDay(d.today),
+        title: `${greeting()}, ${me.display_name}`,
+        desc: "L'expédition du jour, ce qui est en cours, l'entrepôt et la caisse.",
+      })}
+      <div class="qg-meta">
+        <span class="qg-chip role">${icon(me.role === 'gerance' ? 'crown' : me.role === 'chef' ? 'shield' : 'user', 'ico-sm')}${me.grade || ROLES[me.role] || 'Membre'}</span>
+        ${join(branchesOf(me).map((id) => branchById(id)).filter(Boolean), (b) => html`<a class="qg-chip" href="#/branche/${b.id}" style="--c:${safeColor(b.color)}"><i class="gem"></i>${b.name}</a>`)}
+        <a class="qg-link" href="#/casier">${icon('locker', 'ico-sm')}Mon casier</a>
+      </div>
+    </section>
     ${dailyBlock(d)}
     ${alerts(d)}
     <div class="grid g-4 mt-lg">

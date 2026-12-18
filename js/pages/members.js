@@ -41,7 +41,7 @@ export async function render(ctx) {
   };
 
   ctx.root.innerHTML = String(html`
-    ${pageHead({ eyebrow: 'La section', title: 'Membres', desc: `${num(active.length)} membres actifs répartis dans les quatre branches. Ouvre une fiche pour voir le casier.` })}
+    ${pageHead({ icon: 'users', eyebrow: 'La section', title: 'Membres', desc: `${num(active.length)} membres actifs répartis dans les quatre branches. Ouvre une fiche pour voir le casier.` })}
     <div class="toolbar">
       <div class="seg" role="tablist">
         <button class="${filter === 'toutes' ? 'on' : ''}" data-act="f" data-f="toutes">Toutes <span class="n">${active.length}</span></button>

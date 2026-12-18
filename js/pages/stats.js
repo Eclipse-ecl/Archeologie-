@@ -32,7 +32,7 @@ export async function render(ctx) {
   const share = (v) => (out > 0 ? Math.round((Number(v) / out) * 100) : 0);
 
   ctx.root.innerHTML = String(html`
-    ${pageHead({ eyebrow: 'Savoir', title: 'Statistiques', desc: 'Les chiffres de la section depuis son ouverture : expéditions, butin, ventes et salaires.' })}
+    ${pageHead({ icon: 'chart', eyebrow: 'Savoir', title: 'Statistiques', desc: 'Les chiffres de la section depuis son ouverture : expéditions, butin, ventes et salaires.' })}
     <div class="grid g-4">
       ${stat({ label: 'Expéditions menées', icon: 'compass', value: num(t.expeditions), sub: `${num(t.legendary)} légendaire${t.legendary > 1 ? 's' : ''}` })}
       ${stat({ label: 'Coffres ouverts', icon: 'chest', value: num(t.chests), sub: t.expeditions ? `${pct((t.chests / t.expeditions) * 100)} des expéditions` : 'Aucune expédition' })}

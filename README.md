@@ -89,7 +89,8 @@ Rayonnement et la Gérance :
 
 - changent les prix avec le bouton « Prix » (Entrepôt, page Rayonnement, ou Gérance → Ressources pour la Gérance). Chaque changement reste visible dans la carte « Prix de vente » ;
 - enregistrent une vente avec « Nouvelle vente » : les ressources sortent du stock et l'argent entre dans la trésorerie. La case « Vente hors entrepôt » enregistre une vente de ressources qui ne sont pas passées par le stock ;
-- retrouvent toutes les ventes dans la carte « Ce qui a été vendu ».
+- peuvent cocher « Remise de 10 % » : l'acheteur paie 10 % de moins sur toute la vente, et la raison de la remise est obligatoire ;
+- retrouvent toutes les ventes dans la carte « Ce qui a été vendu », avec pour une vente remisée le prix d'avant barré, la remise et sa raison.
 
 La Gérance peut annuler une vente : le stock et la trésorerie reviennent comme avant.
 

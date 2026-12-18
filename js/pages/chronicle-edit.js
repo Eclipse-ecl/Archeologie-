@@ -17,7 +17,7 @@ export async function render(ctx) {
   ctx.setTitle(c ? `Modifier : ${c.title}` : 'Écrire une chronique', ['Archives', '#/archives']);
 
   ctx.root.innerHTML = String(html`
-    ${pageHead({ eyebrow: 'Vestiges', title: c ? 'Modifier la chronique' : 'Nouvelle chronique', desc: "Raconte ce qui s'est passé : qui était là, ce qui a été trouvé, ce que la section doit retenir." })}
+    ${pageHead({ icon: 'quill', eyebrow: 'Vestiges', title: c ? 'Modifier la chronique' : 'Nouvelle chronique', desc: "Raconte ce qui s'est passé : qui était là, ce qui a été trouvé, ce que la section doit retenir." })}
     <form class="grid g-2" data-form="save" novalidate style="align-items:start">
       <section class="card"><div class="card-b form">
         <div class="field"><label for="c-t">Titre</label><input class="input" id="c-t" name="title" maxlength="140" required value="${c ? c.title : ''}" placeholder="Ex. Le coffre du temple englouti" data-input="preview"></div>

@@ -84,6 +84,7 @@ export async function render(ctx) {
   const usedPlaces = data.locations.filter((l) => all.some((r) => r.location_id === l.id));
   ctx.root.innerHTML = String(html`
     ${pageHead({
+      icon: 'key',
       eyebrow: 'Mémoire des coffres',
       title: 'Codex des énigmes',
       desc: `${all.length} énigme${all.length > 1 ? 's' : ''} notée${all.length > 1 ? 's' : ''}, dont ${solved} résolue${solved > 1 ? 's' : ''}. À relire avant de repartir sur un site déjà visité.`,

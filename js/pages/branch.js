@@ -144,7 +144,7 @@ function rayonnementModule(m) {
       <div class="card-h"><h2>${icon('receipt')}Dernières ventes</h2><a class="link" href="#/tresorerie">Trésorerie ${icon('chev-r', 'ico-sm')}</a></div>
       <div class="card-b">${m.sales.length ? html`<ul class="list">${join(m.sales, (s) => html`<li${attr(s.cancelled_at, 'class', 'faint')}>
           <span class="pill-num">n°${s.num}</span>
-          <div class="grow" style="min-width:0"><b>${s.buyer || 'Acheteur non précisé'}</b><div class="xsmall faint">${fmtDateTime(s.created_at)}${s.from_stock === false ? ' · hors entrepôt' : ''}${s.cancelled_at ? ' · annulée' : ''}</div>
+          <div class="grow" style="min-width:0"><b>${s.buyer || 'Acheteur non précisé'}</b><div class="xsmall faint">${fmtDateTime(s.created_at)}${s.from_stock === false ? ' · hors entrepôt' : ''}${s.discount_pct ? ` · remise de ${s.discount_pct} % (${s.discount_reason})` : ''}${s.cancelled_at ? ' · annulée' : ''}</div>
             ${s.items && s.items.length ? html`<div class="xsmall muted" style="margin-top:3px">${s.items.map((it) => `${num(it.quantity)} × ${it.name}`).join(', ')}</div>` : ''}</div>
           <b class="tnum${s.cancelled_at ? ' strike' : ' amount-pos'}">${money(s.total)}</b>
         </li>`)}</ul>`

@@ -3,8 +3,9 @@ import {
   sb, state, html, raw, join, toast, go, rpc, q, isGerance, inBranch, fmtRel, debounce, modalOpen, friendly,
   AppError, bind, branchById, wishesOf, branchesOf,
 } from './core.js';
-import { icon, defsSprite } from './icons.js';
+import { icon, defsSprite, ornament } from './icons.js';
 import { avatar, openLaunchModal, loading, errorView, roleLabel, safeColor } from './ui.js';
+import { introReady, animateIn, initLantern } from './fx.js';
 
 const app = document.getElementById('app');
 document.body.insertAdjacentHTML('afterbegin', String(defsSprite()));
@@ -67,7 +68,8 @@ export async function enter() {
   if (state.me.status !== 'actif') return showMemberStatus();
   mountShell();
   startLive();
-  route();
+  // L'animation d'ouverture s'efface quand la première page est prête
+  route().then(introReady, introReady);
   return undefined;
 }
 
@@ -107,6 +109,8 @@ function showFatal(message) {
       <button class="btn btn-ghost" data-act="logout">${icon('logout')}Se déconnecter</button>
     </div></div></div>`);
   bind(app.firstElementChild, { retry: () => enter(), logout: () => logout() });
+  animateIn(app.querySelector('.status-card'));
+  introReady();
 }
 
 function showStatus({ title, text, extra, poll }) {
@@ -120,6 +124,8 @@ function showStatus({ title, text, extra, poll }) {
       <button class="btn btn-ghost" data-act="logout">${icon('logout')}Se déconnecter</button>
     </div></div></div>`);
   bind(app.firstElementChild, { retry: () => enter(), logout: () => logout() });
+  animateIn(app.querySelector('.status-card'));
+  introReady();
   if (poll) {
     const t = setInterval(async () => {
       if (!document.body.contains(app.firstElementChild) || !state.session) { clearInterval(t); return; }
@@ -156,7 +162,13 @@ async function showAuth() {
   stopLive();
   state.me = null;
   const mod = await import('./pages/auth.js');
-  mod.renderAuth(app, { onLoggedIn: () => enter() });
+  try {
+    await mod.renderAuth(app, { onLoggedIn: () => enter() });
+    animateIn(app.querySelector('.auth-art'), { max: 8 });
+    animateIn(app.querySelector('.auth-side'), { max: 2 });
+  } finally {
+    introReady();
+  }
 }
 
 export async function logout() {
@@ -231,8 +243,14 @@ function mountShell() {
         </div>
       </header>
       <main class="view" id="view" tabindex="-1"></main>
+      <footer class="colophon">
+        <span class="orn">${ornament()}</span>
+        <img src="assets/emblem.svg" alt="" width="30" height="30">
+        <p>${s.section_name || 'Section Archéologique'}<span>Registre de la section</span></p>
+      </footer>
     </div>
   </div>`);
+  initLantern();
   view = document.getElementById('view');
   const shell = document.getElementById('shell');
   bind(shell, {
@@ -318,6 +336,7 @@ async function route({ silent = false } = {}) {
   if (silent) window.scrollTo(0, y);
   else {
     root.classList.add('view-enter');
+    animateIn(root);
     window.scrollTo(0, 0);
   }
 }

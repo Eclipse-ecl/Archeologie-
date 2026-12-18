@@ -316,3 +316,104 @@ export function medalArt(iconName, ribbon = '#8b2a3f') {
     <g transform="translate(18 24) scale(.75)" fill="none" stroke="#3a2608" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">${body}</g>
   </svg>`);
 }
+
+// ───────────────────────── Sceau des en-têtes de page ─────────────────────────
+// Médaillon au trait : lunette graduée, anneau pointillé et l'icône de la page au centre.
+let TICKS = '';
+for (let i = 0; i < 48; i++) {
+  const a = (i * 7.5 * Math.PI) / 180;
+  const r1 = i % 6 === 0 ? 47 : 51;
+  const p = (r) => `${(60 + r * Math.sin(a)).toFixed(1)} ${(60 - r * Math.cos(a)).toFixed(1)}`;
+  TICKS += `M${p(r1)}L${p(55)}`;
+}
+export function sealArt(name = 'compass') {
+  const body = P[name] || P.compass;
+  return raw(`<svg class="seal-art" viewBox="0 0 120 120" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+    <circle cx="60" cy="60" r="58" stroke-width="1"/>
+    <g class="sa-ring"><path d="${TICKS}" stroke-width="1"/><circle cx="60" cy="60" r="43" stroke-width=".8" stroke-dasharray="1.4 3.6"/></g>
+    <circle cx="60" cy="60" r="36.5" stroke-width=".9" opacity=".7"/>
+    <path d="M60 1.5l3 6h-6zM60 118.5l3-6h-6zM1.5 60l6 3v-6zM118.5 60l-6 3v-6z" fill="currentColor" stroke="none"/>
+    <g class="sa-ico" transform="translate(42 42) scale(1.5)" stroke-width="1.1">${body}</g>
+  </svg>`);
+}
+
+// ───────────────────────── Scène de nuit ─────────────────────────
+// Le chantier de la section : lune, montagnes, colonnes et torii en ruine, fouille quadrillée,
+// lanterne, échelle, pelle et tente. Dessin 800 × 520, la lumière vient de la lanterne à gauche.
+let STARS = '';
+{
+  let seed = 11;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+  for (let i = 0; i < 58; i++) {
+    const x = 800 * (0.12 + 0.88 * rnd() ** 0.75);
+    const y = 10 + 270 * rnd() ** 1.25;
+    const r = 0.5 + rnd() * 1.1;
+    const o = (0.22 + rnd() * 0.6).toFixed(2);
+    STARS += i % 11 === 0
+      ? `<path d="M${x.toFixed(1)} ${(y - 3.2).toFixed(1)}l.8 2.4 2.4.8-2.4.8-.8 2.4-.8-2.4-2.4-.8 2.4-.8z" opacity="${o}"/>`
+      : `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r.toFixed(2)}" opacity="${o}"/>`;
+  }
+}
+export function sceneArt(fit = 'xMidYMax meet') {
+  return raw(`<svg class="scene-art" viewBox="0 0 800 520" preserveAspectRatio="${fit}" aria-hidden="true" focusable="false">
+  <defs>
+    <radialGradient id="sc-moon" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#f6e7c4" stop-opacity=".24"/><stop offset="1" stop-color="#f6e7c4" stop-opacity="0"/></radialGradient>
+    <radialGradient id="sc-lamp" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ffc277" stop-opacity=".46"/><stop offset=".32" stop-color="#ff9a3c" stop-opacity=".16"/><stop offset="1" stop-color="#ff9a3c" stop-opacity="0"/></radialGradient>
+    <linearGradient id="sc-far" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2e231c"/><stop offset="1" stop-color="#18120e"/></linearGradient>
+    <linearGradient id="sc-mid" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1d1612"/><stop offset="1" stop-color="#110d0a"/></linearGradient>
+    <linearGradient id="sc-near" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#100b08"/><stop offset="1" stop-color="#090605"/></linearGradient>
+    <radialGradient id="sc-pool" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ffb862" stop-opacity=".16"/><stop offset="1" stop-color="#ffb862" stop-opacity="0"/></radialGradient>
+    <linearGradient id="sc-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d98b45" stop-opacity="0"/><stop offset=".75" stop-color="#d98b45" stop-opacity=".09"/><stop offset="1" stop-color="#d98b45" stop-opacity="0"/></linearGradient>
+  </defs>
+  <rect y="190" width="800" height="190" fill="url(#sc-sky)"/>
+  <g fill="#f4ead6">${STARS}</g>
+  <circle cx="650" cy="96" r="112" fill="url(#sc-moon)"/>
+  <circle cx="650" cy="96" r="25" fill="#f3e4c2"/>
+  <circle cx="641" cy="88" r="5.2" fill="#d9c59c" opacity=".55"/><circle cx="660" cy="104" r="3.6" fill="#d9c59c" opacity=".5"/><circle cx="656" cy="84" r="2.2" fill="#d9c59c" opacity=".45"/><circle cx="645" cy="107" r="1.8" fill="#d9c59c" opacity=".4"/>
+  <path d="M0 352 46 330l46 12 58-40 54 22 48-26 60 22 50-30 58 24 52-12 60 26 70-34 50 20 50-26 60 28 38-14V520H0z" fill="url(#sc-far)"/>
+  <path d="M150 302l54 22M252 298l60 22M362 290l58 24M602 294l50 20M702 288l60 28" fill="none" stroke="#f3e2bd" stroke-opacity=".1" stroke-width="1.3"/>
+  <path d="M0 412c80-18 140-30 210-22s120 15 190 9 120-26 190-28 130 14 210 10v139H0z" fill="url(#sc-mid)"/>
+  <g fill="#0f0b09">
+    <rect x="140" y="330" width="14" height="60"/><rect x="135" y="325" width="24" height="7" rx="1"/><rect x="136" y="387" width="22" height="5" rx="1"/>
+    <path d="M172 393v-37l4-5 3 4 4-7 3 6v39z"/>
+    <rect x="204" y="377" width="14" height="16"/>
+    <rect x="226" y="384" width="30" height="11" rx="2" transform="rotate(-7 241 389)"/>
+  </g>
+  <path d="M154 333v57M186 358v34M218 379v13" stroke="#f3e2bd" stroke-opacity=".15" stroke-width="1.4"/>
+  <g transform="rotate(-3 597 372)">
+    <g fill="#0f0b09">
+      <path d="M545 296q52 12 104 0l-2 9q-50 12-100 0z"/>
+      <rect x="555" y="313" width="84" height="6" rx="1"/>
+      <rect x="594" y="304" width="6" height="10"/>
+      <rect x="570" y="301" width="7" height="72"/><rect x="617" y="301" width="7" height="72"/>
+    </g>
+    <path d="M624 302v70M577 302v70M645 297l2 8" stroke="#f3e2bd" stroke-opacity=".16" stroke-width="1.2"/>
+  </g>
+  <path d="M0 470c120-18 220-24 330-18s140 10 230 4 160-16 240-10v74H0z" fill="url(#sc-near)"/>
+  <path d="M690 451l40-47 42 47z" fill="#130e0b"/>
+  <path d="M721 451l9-27 9 27z" fill="#ffb862" opacity=".42"/>
+  <path d="M730 404l42 47" stroke="#f3e2bd" stroke-opacity=".12" stroke-width="1.2"/>
+  <circle cx="344" cy="404" r="165" fill="url(#sc-lamp)"/>
+  <ellipse cx="380" cy="470" rx="190" ry="30" fill="url(#sc-pool)"/>
+  <path d="M358 459l164-2-14 46-136 2z" fill="#050302"/>
+  <path d="M522 457l-14 46-9-1 13-44z" fill="#4c3119"/>
+  <path d="M400 459v45M440 458v45M480 458v45M365 481h151" stroke="#e2bd6b" stroke-opacity=".38" stroke-width="1"/>
+  <g fill="#a47c4a"><rect x="355" y="452" width="3" height="8" rx="1"/><rect x="520" y="450" width="3" height="8" rx="1"/><rect x="398" y="451" width="3" height="7" rx="1"/><rect x="438" y="450" width="3" height="7" rx="1"/><rect x="478" y="450" width="3" height="7" rx="1"/></g>
+  <path d="M466 506l20-66M480 506l20-66" stroke="#5e412a" stroke-width="3" stroke-linecap="round"/>
+  <path d="M470 492h14M474 478h14M478 464h14M482 450h14" stroke="#5e412a" stroke-width="2"/>
+  <path d="M466 506l20-66" stroke="#e0a764" stroke-opacity=".35" stroke-width="1"/>
+  <path d="M528 461q38-31 78 0z" fill="#1a120d"/>
+  <path d="M528 461q18-16 34-20" fill="none" stroke="#d29a55" stroke-opacity=".38" stroke-width="1.5"/>
+  <path d="M567 446l25-50" stroke="#6b4a2c" stroke-width="3" stroke-linecap="round"/>
+  <path d="M586 397l11 5" stroke="#6b4a2c" stroke-width="3" stroke-linecap="round"/>
+  <path d="M556 452l12-14 9 6-11 14z" fill="#8f8a84"/>
+  <rect x="612" y="438" width="34" height="24" rx="2" fill="#24190f"/>
+  <path d="M612 446h34M612 454h34" stroke="#110b07" stroke-width="1.5"/>
+  <path d="M612.8 439v22" stroke="#d29a55" stroke-opacity=".38" stroke-width="1.5"/>
+  <path d="M330 473v-85h15" fill="none" stroke="#2c1f15" stroke-width="3" stroke-linecap="round"/>
+  <path d="M344 388v6" stroke="#2c1f15" stroke-width="1.5"/>
+  <rect x="337" y="394" width="14" height="18" rx="3" fill="#ffd08a" stroke="#3b2a1a" stroke-width="2"/>
+  <path d="M335 394h18M337 412h14" stroke="#3b2a1a" stroke-width="2.5" stroke-linecap="round"/>
+  <circle cx="344" cy="403" r="3.2" fill="#fff5da"/>
+</svg>`);
+}

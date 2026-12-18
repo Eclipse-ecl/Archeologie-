@@ -305,6 +305,7 @@ export async function render(ctx) {
 
     return html`
       ${pageHead({
+      icon: 'calendar',
         eyebrow: 'Agenda de la section',
         title: 'Planning',
         desc: `Les rendez-vous de la section : réunions, fouilles, entraînements, séances d'écriture. Les expéditions programmées s'y ajoutent toutes seules.${intro}`,
