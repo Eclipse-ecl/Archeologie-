@@ -175,6 +175,10 @@ export const DANGER = ['', 'Sûr', 'Calme', 'Risqué', 'Dangereux', 'Mortel'];
 export function friendly(err) {
   const msg = String((err && (err.message || err.error_description || err.msg)) || err || '');
   const code = err && err.code;
+  // Fichiers de deux versions du site mélangés (onglet ouvert avant une mise à jour).
+  if (/dynamically imported module|Importing a module script failed|does not provide an export|import not found|Importing binding name|indirect export/i.test(msg)) {
+    return "Le site vient d'être mis à jour. Recharge la page pour continuer.";
+  }
   if (/Failed to fetch|NetworkError|Load failed|fetch failed/i.test(msg)) {
     return "Impossible de joindre Supabase. Vérifie ta connexion internet, ou que le projet Supabase n'est pas en pause.";
   }

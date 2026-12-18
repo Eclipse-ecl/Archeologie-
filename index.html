@@ -10,9 +10,31 @@
   <link rel="icon" href="assets/emblem.svg" type="image/svg+xml">
   <link rel="preload" href="assets/fonts/inter-normal-400-700-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="assets/fonts/cinzel-normal-400-800-latin.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="css/fonts.css">
-  <link rel="stylesheet" href="css/style.css">
-  <link rel="stylesheet" href="css/fx.css">
+  <script>
+    // Version du site : la date de mise en ligne de cette page, que GitHub Pages change à chaque mise à jour.
+    // Styles et modules sont demandés avec cette version : le navigateur ne mélange jamais les fichiers
+    // d'avant et d'après une mise à jour. Tout nouveau fichier de js/ doit être ajouté à la liste ci-dessous.
+    (function () {
+      var t = Date.parse(document.lastModified);
+      var v = String(Math.floor((isNaN(t) ? Date.now() : t) / 1000));
+      ['fonts', 'style', 'fx'].forEach(function (n) {
+        document.write('<link rel="stylesheet" href="css/' + n + '.css?v=' + v + '">');
+      });
+      var map = { imports: {} };
+      ['app', 'charts', 'config', 'core', 'fx', 'icons', 'ui', 'pages/admin', 'pages/archives', 'pages/atlas', 'pages/auth', 'pages/branch', 'pages/chronicle', 'pages/chronicle-edit', 'pages/codex', 'pages/dashboard', 'pages/expedition', 'pages/expeditions', 'pages/locker', 'pages/members', 'pages/planning', 'pages/profile', 'pages/stats', 'pages/stock', 'pages/treasury'].forEach(function (m) { map.imports['./js/' + m + '.js'] = './js/' + m + '.js?v=' + v; });
+      document.write('<script type="importmap">' + JSON.stringify(map) + '<\/script>');
+      // Un module d'une autre version qui empêche le démarrage : on recharge une fois, pas plus d'une fois par minute.
+      window.addEventListener('error', function (e) {
+        if (window.ARCHEO_STARTED || !(e.error && e.error.name === 'SyntaxError') || !navigator.onLine) return;
+        try {
+          if (Date.now() - (Number(sessionStorage.getItem('archeo:update')) || 0) < 60000) return;
+          sessionStorage.setItem('archeo:update', String(Date.now()));
+        } catch (x) { return; }
+        location.reload();
+      });
+    })();
+  </script>
+  <noscript><link rel="stylesheet" href="css/fonts.css"><link rel="stylesheet" href="css/style.css"></noscript>
 </head>
 <body>
   <div id="intro" class="intro" aria-hidden="true">
@@ -79,6 +101,6 @@
   <div id="toasts" aria-live="polite"></div>
   <noscript><p class="noscript">Ce site a besoin de JavaScript pour fonctionner.</p></noscript>
   <script src="vendor/supabase-2.120.0.js" defer></script>
-  <script type="module" src="js/app.js"></script>
+  <script type="module">import './js/app.js';</script>
 </body>
 </html>

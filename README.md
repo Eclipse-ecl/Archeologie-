@@ -118,6 +118,8 @@ Quartier général, Planning, Atlas des lieux, Codex des énigmes, Archives (les
 
 Après une mise à jour du site, relance `supabase/installation.sql` dans le SQL Editor.
 
+Les membres n'ont rien à faire de leur côté. Chaque mise en ligne change la version demandée pour les fichiers du site, donc le navigateur ne mélange pas l'ancienne et la nouvelle version. Un onglet resté ouvert pendant la mise à jour la repère et se recharge tout seul au changement de page suivant. Si un nouveau fichier est ajouté dans `js/`, il faut l'ajouter aussi à la liste des modules en haut de `index.html`.
+
 Pour changer de projet Supabase, remplace l'adresse et la clé publique dans `js/config.js` (Supabase → Project Settings → API Keys). La clé publique est faite pour être visible : ce sont les règles de la base qui protègent les données.
 
 ## Organisation des fichiers

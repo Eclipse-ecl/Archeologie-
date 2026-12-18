@@ -108,10 +108,12 @@ export function stat({ label, value, sub, icon: ic, hero, cls = '' }) {
 
 export const loading = (text = 'Chargement…') => html`<div class="loading"><div class="spinner"></div><span>${text}</span></div>`;
 
+// retry : true pour le bouton « Réessayer », un texte pour un autre libellé, false pour aucun bouton.
 export function errorView(message, retry = true) {
+  const label = typeof retry === 'string' ? retry : 'Réessayer';
   return html`<div class="card"><div class="card-b">${emptyState({
     icon: 'alert', title: 'Impossible de charger la page', text: message,
-    action: retry ? html`<button class="btn btn-outline" data-act="retry">${icon('refresh')}Réessayer</button>` : '',
+    action: retry ? html`<button class="btn btn-outline" data-act="retry">${icon('refresh')}${label}</button>` : '',
   })}</div></div>`;
 }
 

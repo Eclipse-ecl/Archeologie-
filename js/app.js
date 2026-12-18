@@ -7,6 +7,9 @@ import { icon, defsSprite, ornament } from './icons.js';
 import { avatar, openLaunchModal, loading, errorView, roleLabel, safeColor } from './ui.js';
 import { introReady, animateIn, initLantern } from './fx.js';
 
+// Le site a démarré : index.html ne recharge plus la page sur une erreur de module.
+window.ARCHEO_STARTED = true;
+
 const app = document.getElementById('app');
 document.body.insertAdjacentHTML('afterbegin', String(defsSprite()));
 
@@ -38,6 +41,51 @@ let current = null;
 let channel = null;
 let timers = [];
 let stalePill = null;
+
+// ───────────────────────── Mises à jour du site ─────────────────────────
+// Un onglet ouvert avant une mise en ligne garde en mémoire les fichiers qu'il a déjà chargés.
+// S'il charge ensuite une page de la nouvelle version, les deux versions ne s'accordent pas
+// (« does not provide an export named … ») : on recharge alors tout le site, une fois.
+const BUILT_AT = Date.parse(document.lastModified);
+const MODULE_ERROR = /dynamically imported module|Importing a module script failed|does not provide an export|import not found|Importing binding name|indirect export/i;
+let updateWaiting = false;
+
+function reloadForUpdate() {
+  if (navigator.onLine === false) return false;
+  try {
+    if (Date.now() - (Number(sessionStorage.getItem('archeo:update')) || 0) < 60000) return false;
+    sessionStorage.setItem('archeo:update', String(Date.now()));
+  } catch { return false; }
+  location.reload();
+  return true;
+}
+
+async function loadPage(name) {
+  try {
+    return await import(`./pages/${name}.js`);
+  } catch (e) {
+    if (!(e && (e.name === 'SyntaxError' || MODULE_ERROR.test(String(e.message))))) throw e;
+    if (reloadForUpdate()) return new Promise(() => {});
+    const err = new AppError(navigator.onLine === false
+      ? 'La connexion a coupé pendant le chargement de la page. Vérifie ta connexion, puis recharge la page.'
+      : "Le site vient d'être mis à jour. Recharge la page pour continuer.");
+    err.reload = true;
+    throw err;
+  }
+}
+
+// La page d'accueil porte la date de la mise en ligne : si le serveur en a une plus récente,
+// la prochaine navigation recharge le site au lieu de mélanger les versions.
+async function checkForUpdate() {
+  if (updateWaiting || Number.isNaN(BUILT_AT) || navigator.onLine === false) return;
+  try {
+    const res = await fetch(location.pathname, { method: 'HEAD', cache: 'no-store' });
+    const at = Date.parse(res.headers.get('last-modified') || '');
+    if (res.ok && at - BUILT_AT >= 1000) updateWaiting = true;
+  } catch { /* hors ligne : on réessaiera */ }
+}
+setInterval(() => { if (document.visibilityState === 'visible') checkForUpdate(); }, 5 * 60 * 1000);
+window.addEventListener('pageshow', (e) => { if (e.persisted) checkForUpdate(); });
 
 // ───────────────────────── Démarrage ─────────────────────────
 async function boot() {
@@ -99,16 +147,16 @@ async function refreshMe() {
 }
 export { refreshMe };
 
-function showFatal(message) {
+function showFatal(message, { reload = false } = {}) {
   app.innerHTML = String(html`<div class="status-screen"><div class="status-card">
     <img src="assets/emblem.svg" alt="">
-    <h1>Connexion impossible</h1>
+    <h1>${reload ? 'Chargement impossible' : 'Connexion impossible'}</h1>
     <p>${message}</p>
     <div class="actions">
-      <button class="btn btn-gold" data-act="retry">${icon('refresh')}Réessayer</button>
+      <button class="btn btn-gold" data-act="retry">${icon('refresh')}${reload ? 'Recharger la page' : 'Réessayer'}</button>
       <button class="btn btn-ghost" data-act="logout">${icon('logout')}Se déconnecter</button>
     </div></div></div>`);
-  bind(app.firstElementChild, { retry: () => enter(), logout: () => logout() });
+  bind(app.firstElementChild, { retry: () => (reload ? location.reload() : enter()), logout: () => logout() });
   animateIn(app.querySelector('.status-card'));
   introReady();
 }
@@ -161,7 +209,13 @@ function showMemberStatus() {
 async function showAuth() {
   stopLive();
   state.me = null;
-  const mod = await import('./pages/auth.js');
+  let mod;
+  try {
+    mod = await loadPage('auth');
+  } catch (e) {
+    showFatal(e instanceof AppError ? e.message : friendly(e), { reload: true });
+    return;
+  }
   try {
     await mod.renderAuth(app, { onLoggedIn: () => enter() });
     animateIn(app.querySelector('.auth-art'), { max: 8 });
@@ -314,7 +368,7 @@ async function route({ silent = false } = {}) {
   const root = document.createElement('div');
   let ctx = null;
   try {
-    const mod = await import(`./pages/${r.page}.js`);
+    const mod = await loadPage(r.page);
     ctx = {
       params: m.slice(1),
       query: new URLSearchParams(qs || ''),
@@ -326,8 +380,9 @@ async function route({ silent = false } = {}) {
     };
     await mod.render(ctx);
   } catch (e) {
-    root.innerHTML = String(errorView(e instanceof AppError ? e.message : friendly(e)));
-    bind(root, { retry: () => route() });
+    const reload = Boolean(e && e.reload);
+    root.innerHTML = String(errorView(e instanceof AppError ? e.message : friendly(e), reload ? 'Recharger la page' : true));
+    bind(root, { retry: () => (reload ? location.reload() : route()) });
   }
   if (token !== navToken) return;
   const y = window.scrollY;
@@ -344,6 +399,7 @@ export { route };
 
 window.addEventListener('hashchange', () => {
   closeFloating();
+  if (updateWaiting && reloadForUpdate()) return;
   if (state.me && state.me.status === 'actif' && view) route();
 });
 
@@ -505,7 +561,9 @@ function stopLive() {
 }
 
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && state.me && state.me.status === 'actif') refreshMe();
+  if (document.visibilityState !== 'visible') return;
+  checkForUpdate();
+  if (state.me && state.me.status === 'actif') refreshMe();
 });
 
 boot().catch((e) => showFatal(friendly(e)));
