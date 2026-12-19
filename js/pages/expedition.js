@@ -1,7 +1,7 @@
 // Fiche d'une expédition : inscriptions, départ, retour, compte-rendu, butin, énigmes et épreuves, avis, clôture.
 import {
-  html, join, attr, rpc, state, bind, money, num, fmtDate, fmtDateTime, fmtDuration, fmtDay, plural,
-  toast, busy, openModal, confirmBox, branchById, TIERS,
+  html, raw, join, attr, rpc, sb, state, bind, money, num, fmtDate, fmtDateTime, fmtDay, plural, go,
+  toast, busy, openModal, confirmBox, branchById, TIERS, chronoMarkup, elapsedSince, fmtElapsed, expDuration,
 } from '../core.js';
 import { icon, resArt, stars } from '../icons.js';
 import {
@@ -27,7 +27,20 @@ const readMinutes = (d) => {
 
 export async function render(ctx) {
   const id = ctx.params[0];
-  const data = await rpc('get_expedition', { p_id: id });
+  let data;
+  try {
+    data = await rpc('get_expedition', { p_id: id });
+  } catch (err) {
+    if (!/introuvable/i.test(err.message || '')) throw err;
+    // Supprimée par la Gérance (ou lien périmé) : pas d'écran d'erreur.
+    ctx.setTitle('Expédition introuvable');
+    ctx.root.innerHTML = String(html`<div class="card"><div class="card-b">${emptyState({
+      icon: 'compass', title: "Cette expédition n'existe plus",
+      text: "Elle a été supprimée du registre, ou le lien n'est plus bon.",
+      action: html`<a class="btn btn-outline" href="#/expeditions">${icon('compass')}Voir les expéditions</a>`,
+    })}</div></div>`);
+    return;
+  }
   const e = data.expedition;
   const parts = data.participants || [];
   const loot = data.loot || [];
@@ -58,16 +71,23 @@ export async function render(ctx) {
     if (e.status === 'terminee') actions.push(html`<button class="btn btn-good" data-act="close">${icon('archive')}Clôturer et verser le butin</button>`);
     if (!locked) actions.push(html`<button class="btn btn-ghost" data-act="edit">${icon('edit')}Modifier</button>`);
     if (!locked) actions.push(html`<button class="btn btn-ghost" data-act="transfer">${icon('swap')}Passer le commandement</button>`);
-    if (['ouverte', 'en_cours', 'terminee'].includes(e.status)) actions.push(html`<button class="btn btn-ghost" data-act="cancel">${icon('ban')}Annuler</button>`);
+    // Une fois partie, l'expédition a eu lieu : seule la Gérance peut encore l'annuler.
+    if (e.status === 'ouverte' || (ger && ['en_cours', 'terminee'].includes(e.status))) actions.push(html`<button class="btn btn-ghost" data-act="cancel">${icon('ban')}Annuler</button>`);
   }
   if (ger && e.status === 'cloturee') actions.push(html`<button class="btn btn-outline" data-act="reopen">${icon('refresh')}Rouvrir</button>`);
+  if (ger) actions.push(html`<button class="btn btn-danger" data-act="delete">${icon('trash')}Supprimer</button>`);
 
   const timeFacts = [];
   if (e.scheduled_at && e.status === 'ouverte') timeFacts.push(html`<span>${icon('calendar', 'ico-sm')}Départ prévu le ${fmtDateTime(e.scheduled_at)}</span>`);
   if (e.started_at) timeFacts.push(html`<span>${icon('play', 'ico-sm')}Parti le ${fmtDateTime(e.started_at)}</span>`);
   if (e.ended_at) timeFacts.push(html`<span>${icon('back', 'ico-sm')}Rentré le ${fmtDateTime(e.ended_at)}</span>`);
-  if (e.duration_minutes != null) timeFacts.push(html`<span>${icon('hourglass', 'ico-sm')}Durée : ${fmtDuration(e.duration_minutes)}</span>`);
-  if (e.status === 'en_cours' && e.started_at) timeFacts.push(html`<span class="gold">${icon('clock', 'ico-sm')}Sur le terrain depuis ${fmtDuration(Math.round((Date.now() - new Date(e.started_at)) / 60000))}</span>`);
+  if (e.duration_minutes != null) timeFacts.push(html`<span>${icon('hourglass', 'ico-sm')}Durée : ${expDuration(e)}</span>`);
+  // Chrono en direct : il avance chaque seconde, sans recharger la page.
+  const live = e.status === 'en_cours' && e.started_at;
+  const chrono = live ? html`<div class="chrono-box">
+      <span class="chrono-label"><span class="live-dot" aria-hidden="true"></span>Sur le terrain depuis</span>
+      <span class="chrono-time" role="timer" data-since="${e.started_at}" data-chrono="rich">${raw(chronoMarkup(elapsedSince(e.started_at)))}</span>
+    </div>` : '';
 
   const hero = html`<section class="exp-hero t-${e.tier}">
     <div class="eyebrow">Expédition n°${e.num} · ${e.kind === 'quotidienne' ? `Expédition du jour, ${fmtDay(e.day)}` : 'Expédition spéciale'}</div>
@@ -80,6 +100,7 @@ export async function render(ctx) {
       <span>${icon('users', 'ico-sm')}${plural(e.count, 'participant', 'participants')}${e.max_participants ? ` sur ${e.max_participants}` : ''}</span>
     </div>
     <div class="facts">${timeFacts}${e.leader ? html`<span>${icon('flag', 'ico-sm')}Menée par <a class="gold" href="#/casier/${e.leader.id}">${e.leader.display_name}</a></span>` : ''}</div>
+    ${chrono}
     ${e.description ? html`<p class="pre mt" style="max-width:75ch;color:var(--ink-2)">${e.description}</p>` : ''}
     ${actions.length ? html`<div class="actions">${actions}</div>` : ''}
     ${e.status === 'annulee' ? html`<div class="notice bad mt">${icon('ban')}<div><b>Expédition annulée.</b> Elle n'apparaît plus dans les casiers et ne compte pas pour la paie.</div></div>` : steps(e.status)}
@@ -99,7 +120,7 @@ export async function render(ctx) {
     <div class="card-h"><h2>${icon('scroll')}Compte-rendu</h2>
       ${manage && ['en_cours', 'terminee'].includes(e.status) ? html`<button class="btn btn-outline btn-sm" data-act="report">${icon('edit', 'ico-sm')}Remplir</button>` : ''}</div>
     <div class="card-b stack">
-      <div class="row-wrap">${chestTxt}${e.duration_minutes != null ? html`<span class="badge plain">${icon('hourglass', 'ico-sm')}${fmtDuration(e.duration_minutes)}</span>` : ''}
+      <div class="row-wrap">${chestTxt}${e.duration_minutes != null ? html`<span class="badge plain">${icon('hourglass', 'ico-sm')}${expDuration(e)}</span>` : ''}
         ${e.closed_at ? html`<span class="badge good">${icon('archive', 'ico-sm')}Clôturée le ${fmtDate(e.closed_at)}${e.closer ? ` par ${e.closer.display_name}` : ''}</span>` : ''}</div>
       ${e.findings ? html`<div><div class="kicker-line"><h2>Découvertes</h2></div><p class="pre">${e.findings}</p></div>` : ''}
       ${e.debrief ? html`<div><div class="kicker-line"><h2>Mot du chef d'expédition</h2></div><p class="pre">${e.debrief}</p></div>` : ''}
@@ -214,7 +235,7 @@ export async function render(ctx) {
       icon: 'back',
       body: html`<div class="form">
         ${e.status === 'en_cours'
-          ? html`<p class="muted">Durée mesurée depuis le départ : <b>${fmtDuration(Math.max(1, Math.round((Date.now() - new Date(e.started_at)) / 60000)))}</b>. Laisse vide pour la garder, ou corrige-la.</p>${durationFields(null)}`
+          ? html`<p class="muted">Durée mesurée depuis le départ : <b class="tnum" data-since="${e.started_at}">${fmtElapsed(elapsedSince(e.started_at))}</b>. Laisse vide pour la garder, ou corrige-la.</p>${durationFields(null)}`
           : html`<p class="muted">Le départ n'a pas été donné sur le site. Indique la durée de l'expédition.</p>${durationFields(60, true)}`}
       </div>`,
       submit: 'Signaler le retour',
@@ -238,6 +259,28 @@ export async function render(ctx) {
     cancel: async (b) => {
       if (!(await confirmBox({ title: "Annuler l'expédition ?", text: 'Elle sera retirée des casiers et ne comptera pas pour la paie. Les participants sont prévenus.', confirm: "Annuler l'expédition", danger: true }))) return;
       await busy(b, () => call('cancel_expedition', {}, 'Expédition annulée.'));
+    },
+    delete: () => {
+      const paid = parts.filter((p) => p.paid).length;
+      const told = parts.filter((p) => p.id !== me.id).length;
+      const lootInStock = e.status === 'cloturee' && lootUnits > 0;
+      openModal({
+        title: "Supprimer l'expédition ?",
+        icon: 'trash',
+        body: html`<div class="form">
+          <p>L'expédition n°${e.num} « ${e.title} » disparaît du registre : de la liste des expéditions, des casiers de ses participants et des statistiques. La suppression est définitive.</p>
+          ${told || riddles.length ? html`<p class="muted small">${told ? `${plural(told, 'participant est prévenu', 'participants sont prévenus')}.` : ''}${told && riddles.length ? ' ' : ''}${riddles.length ? 'Les énigmes et épreuves notées restent dans la liste, rattachées à leur lieu.' : ''}</p>` : ''}
+          ${paid ? html`<div class="notice warn">${icon('alert')}<div>${plural(paid, 'participation a', 'participations ont')} déjà été payée${paid > 1 ? 's' : ''}. La paie reste dans l'historique de la trésorerie.</div></div>` : ''}
+          ${lootInStock ? html`<label class="check"><input type="checkbox" name="remove_loot"><span><b>Retirer aussi le butin de l'entrepôt</b><br>${plural(lootUnits, 'unité a été versée', 'unités ont été versées')} à la clôture. Sans cette case, l'entrepôt ne change pas.</span></label>` : ''}
+        </div>`,
+        submit: 'Supprimer définitivement',
+        danger: true,
+        onSubmit: async (f, d) => {
+          await rpc('delete_expedition', { p_id: e.id, p_remove_loot: !!d.remove_loot });
+          toast('Expédition supprimée.');
+          go('#/expeditions');
+        },
+      });
     },
     edit: () => openEditExpeditionModal(e, refresh),
     transfer: () => {
@@ -280,6 +323,23 @@ export async function render(ctx) {
     ...riddleHandlers({ list: riddles, refresh, members: parts, expedition: e }),
   });
   spoilerKeys(ctx.root);
+  watchStatus(ctx, e);
+}
+
+// Filet de sécurité si le temps réel ne passe pas : toutes les 20 s, tant que la fiche est affichée,
+// on regarde si l'expédition est partie, rentrée ou supprimée, et la page se met à jour toute seule.
+function watchStatus(ctx, e) {
+  if (!['ouverte', 'en_cours', 'terminee'].includes(e.status)) return;
+  const sign = (x) => (x ? [x.status, Date.parse(x.started_at) || 0, Date.parse(x.ended_at) || 0, x.duration_minutes].join('|') : 'supprimée');
+  const before = sign(e);
+  const timer = setInterval(async () => {
+    if (!ctx.isCurrent()) { clearInterval(timer); return; }
+    if (document.visibilityState !== 'visible') return;
+    const { data: row, error } = await sb.from('expeditions')
+      .select('status, started_at, ended_at, duration_minutes').eq('id', e.id).maybeSingle();
+    if (error || !ctx.isCurrent()) return;
+    if (sign(row) !== before) { clearInterval(timer); ctx.refresh(); }
+  }, 20000);
 }
 
 function openReport(e, data, refresh) {

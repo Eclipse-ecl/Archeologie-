@@ -1,6 +1,7 @@
 // Composants d'interface partagés entre les pages.
 import {
-  html, raw, join, attr, state, branchById, money, num, fmtDate, fmtDateTime, fmtRel, fmtDuration, initials,
+  html, raw, join, attr, state, branchById, money, num, fmtDate, fmtDateTime, fmtRel, initials,
+  fmtElapsed, elapsedSince, expDuration,
   TIERS, STATUS, ROLES, DANGER, openModal, confirmBox, rpc, q, sb, toast, go, busy, toLocalInput, fromLocalInput,
   isGerance, inBranch, branchesOf,
 } from './core.js';
@@ -153,7 +154,9 @@ export function wireStars(root) {
 
 // ───────────────────────── Cartes d'expédition ─────────────────────────
 export function expCard(e, { showJoin = true } = {}) {
-  const when = e.status === 'en_cours' ? `Partie ${fmtRel(e.started_at)}`
+  // En cours : chrono en direct, à la seconde (voir startChronos).
+  const when = e.status === 'en_cours' && e.started_at
+    ? html`Sur le terrain depuis <span class="tnum" data-since="${e.started_at}">${fmtElapsed(elapsedSince(e.started_at))}</span>`
     : e.status === 'ouverte' ? (e.scheduled_at ? `Prévue le ${fmtDateTime(e.scheduled_at)}` : `Lancée ${fmtRel(e.created_at)}`)
       : e.ended_at ? `Rentrée le ${fmtDate(e.ended_at)}` : fmtDate(e.created_at);
   const canJoin = showJoin && !e.joined && (e.status === 'ouverte' || e.status === 'en_cours')
@@ -166,8 +169,8 @@ export function expCard(e, { showJoin = true } = {}) {
       <div class="t"><span class="no">n°${e.num}</span><b>${e.title}</b></div>
       <div class="meta">
         ${e.location_name ? html`<span>${icon('pin', 'ico-sm')}${e.location_name}</span>` : ''}
-        <span>${icon('clock', 'ico-sm')}${when}</span>
-        ${e.duration_minutes != null && (e.status === 'terminee' || e.status === 'cloturee') ? html`<span>${icon('hourglass', 'ico-sm')}${fmtDuration(e.duration_minutes)}</span>` : ''}
+        <span${e.status === 'en_cours' ? ' class="gold"' : ''}>${icon('clock', 'ico-sm')}${when}</span>
+        ${e.duration_minutes != null && (e.status === 'terminee' || e.status === 'cloturee') ? html`<span>${icon('hourglass', 'ico-sm')}${expDuration(e)}</span>` : ''}
         ${e.branch ? branchTag(e.branch, e.restricted ? `Réservée ${branchById(e.branch)?.name || ''}` : null) : ''}
         ${e.riddles ? html`<span>${icon('key', 'ico-sm')}${e.riddles_solved}/${e.riddles} ${e.riddles > 1 ? 'énigmes' : 'énigme'}</span>` : ''}
         ${e.trials ? html`<span>${icon('flame', 'ico-sm')}${e.trials_done}/${e.trials} ${e.trials > 1 ? 'épreuves' : 'épreuve'}</span>` : ''}

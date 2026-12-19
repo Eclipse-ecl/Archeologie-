@@ -64,6 +64,10 @@ Une page de branche n'est ouverte qu'aux membres de la branche et à la Gérance
 4. Il note ce qui a été rapporté et si le coffre a été ouvert, puis donne à chaque participant une note de 1 à 5 étoiles avec un commentaire.
 5. À la clôture, le butin entre dans l'entrepôt. Chaque casier reçoit l'expédition avec sa durée, ce qui a été rapporté, la note et le commentaire.
 
+Pendant l'expédition, un chrono affiche le temps passé sur le terrain, à la seconde près. Il avance tout seul sur la fiche de l'expédition, sur les cartes et au Quartier général, sans recharger la page, et il se cale sur l'heure du serveur pour que tout le monde voie le même temps. Quand le chef donne le départ ou signale le retour, la page des autres se met à jour d'elle-même. Au retour, la durée mesurée reste affichée à la seconde ; la paie compte en minutes.
+
+Avant le départ, le créateur, le chef de la branche ou la Gérance peut annuler l'expédition. Une fois partie, elle a eu lieu : seule la Gérance peut encore l'annuler ou la supprimer. La suppression retire l'expédition de la liste et des casiers, puis prévient les participants. Pour une expédition clôturée, une case permet de retirer aussi son butin de l'entrepôt. Les énigmes et épreuves notées restent dans la liste, et l'historique de la paie ne change pas.
+
 ### Expédition du jour
 
 Le lieu du jour est tiré au sort en jeu. Ensuite, quelqu'un clique sur « Lancer l'expédition du jour » au Quartier général et choisit ce lieu dans l'Atlas, ou tape son nom s'il n'y est pas encore. Toute la section est prévenue et chacun peut s'inscrire. Il n'y a qu'une expédition du jour par jour : si deux personnes la lancent en même temps, la seconde arrive sur celle de la première. Si le lieu change après coup (bouton « Modifier » de l'expédition), les inscrits sont prévenus.

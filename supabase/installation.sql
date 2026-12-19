@@ -1608,11 +1608,49 @@ begin
   if e.status not in ('ouverte', 'en_cours', 'terminee') then
     raise exception 'Cette expédition ne peut plus être annulée.';
   end if;
+  -- Partie, elle a eu lieu : seule la Gérance peut encore l'annuler.
+  if e.status <> 'ouverte' and not public.is_gerance() then
+    raise exception 'Cette expédition a eu lieu : seule la Gérance peut l''annuler ou la supprimer.';
+  end if;
   update public.expeditions set status = 'annulee' where id = p_id;
   select coalesce(array_agg(user_id), '{}') into v_ids from public.expedition_participants
   where expedition_id = p_id and user_id <> auth.uid();
   perform public._notify_many(v_ids, 'annulation', 'Expédition annulée : ' || e.title, '', '#/expedition/' || p_id);
   perform public._log('expedition.annulee', format('a annulé « %s »', e.title), '#/expedition/' || p_id);
+end $$;
+
+-- Supprimer une expédition du registre, réservé à la Gérance. Pour une expédition clôturée,
+-- p_remove_loot retire aussi son butin de l'entrepôt.
+create or replace function public.delete_expedition(p_id uuid, p_remove_loot boolean default false) returns void
+language plpgsql security definer set search_path = public as $$
+declare
+  me    public.profiles := public._gerance();
+  e     public.expeditions;
+  v_ids uuid[];
+begin
+  select * into e from public.expeditions where id = p_id for update;
+  if e.id is null then raise exception 'Expédition introuvable.'; end if;
+  if e.status = 'cloturee' and coalesce(p_remove_loot, false) then
+    if exists (select 1 from public.expedition_loot l join public.resources r on r.id = l.resource_id
+               where l.expedition_id = p_id and r.quantity < l.quantity) then
+      raise exception 'Impossible de retirer le butin : une partie a déjà quitté l''entrepôt.';
+    end if;
+    insert into public.stock_movements (resource_id, delta, kind, expedition_id, created_by, note)
+    select l.resource_id, -l.quantity, 'annulation', p_id, me.id, 'Suppression de l''expédition n°' || e.num
+    from public.expedition_loot l where l.expedition_id = p_id;
+  end if;
+  select coalesce(array_agg(user_id), '{}') into v_ids from public.expedition_participants
+  where expedition_id = p_id and user_id <> me.id;
+  -- les anciens liens vers la fiche mèneraient à une page vide
+  update public.notifications set link = '' where link = '#/expedition/' || p_id;
+  update public.activity_log set link = '' where link = '#/expedition/' || p_id;
+  delete from public.expeditions where id = p_id;
+  perform public._notify_many(v_ids, 'annulation', 'Expédition supprimée : ' || e.title,
+    'La Gérance l''a retirée du registre : elle n''est plus dans ton casier.', '');
+  perform public._log('expedition.supprimee',
+    format('a supprimé l''expédition n°%s « %s »%s', e.num, e.title,
+           case when e.status = 'cloturee' and coalesce(p_remove_loot, false) then ' et retiré son butin de l''entrepôt' else '' end),
+    '', 'gerance');
 end $$;
 
 -- ═════════════════════════════ ACTIONS : STOCK & VENTES ═══════════════════
@@ -2248,6 +2286,8 @@ begin
   if p.id is null then return null; end if;
   return jsonb_build_object(
     'profile', to_jsonb(p),
+    -- heure du serveur : les chronos des expéditions se calent dessus
+    'now', now(),
     'settings', (select to_jsonb(s) from public.settings s where s.id = 1),
     'branches', (select jsonb_agg(to_jsonb(b) order by b.sort_order) from public.branches b),
     'unread', (select count(*) from public.notifications where user_id = p.id and read_at is null),

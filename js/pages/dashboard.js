@@ -1,6 +1,7 @@
 // Quartier général : expédition du jour, chiffres clés, expéditions en cours, annonces, journal.
 import {
   html, join, rpc, q, sb, state, bind, money, num, fmtDay, fmtRel, fmtDate, plural, toast, busy,
+  fmtElapsed, elapsedSince, expDuration,
   openModal, confirmBox, isGerance, hours, ROLES, branchesOf, branchById,
 } from '../core.js';
 import { icon, chestArt, resArt, sceneArt } from '../icons.js';
@@ -41,6 +42,8 @@ function dailyBlock(d) {
         <h2 class="place" id="daily-t">${e.location_name || e.title}</h2>
         <div class="facts">
           ${tierBadge(e.tier)} ${statusBadge(e.status)}
+          ${e.status === 'en_cours' && e.started_at ? html`<span class="badge gold">${icon('clock', 'ico-sm')}Sur le terrain depuis <span class="tnum" data-since="${e.started_at}">${fmtElapsed(elapsedSince(e.started_at))}</span></span>` : ''}
+          ${e.duration_minutes != null && ['terminee', 'cloturee'].includes(e.status) ? html`<span class="badge plain">${icon('hourglass', 'ico-sm')}${expDuration(e)}</span>` : ''}
           ${e.danger ? html`<span class="badge plain">${dangerMeter(e.danger)}</span>` : ''}
           <span class="badge plain">${icon('key', 'ico-sm')}${e.riddles ? `${e.riddles_solved}/${e.riddles} ${e.riddles > 1 ? 'énigmes résolues' : 'énigme résolue'}` : 'Aucune énigme notée'}</span>
           ${e.trials ? html`<span class="badge plain">${icon('flame', 'ico-sm')}${e.trials_done}/${e.trials} ${e.trials > 1 ? 'épreuves réussies' : 'épreuve réussie'}</span>` : ''}

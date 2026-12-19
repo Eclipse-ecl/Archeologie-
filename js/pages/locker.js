@@ -1,6 +1,7 @@
 // Casier d'un membre : ses expéditions, son temps, son butin, ses avis, ses salaires et ses médailles.
 import {
   html, join, rpc, bind, money, num, fmtDate, fmtRel, fmtDuration, plural, hours, dayParts, branchById, branchesOf,
+  expDuration, fmtElapsed, elapsedSince,
 } from '../core.js';
 import { icon, resArt, stars, medalArt, lockerArt } from '../icons.js';
 import { avatar, branchChip, roleTag, tierBadge, statusBadge, stat, emptyState, safeColor } from '../ui.js';
@@ -30,7 +31,8 @@ function historyItem(h, full) {
       <div class="meta">
         ${tierBadge(h.tier)} ${statusBadge(h.status)}
         ${h.location_name ? html`<span>${icon('pin', 'ico-sm')}${h.location_name}</span>` : ''}
-        ${h.duration_minutes != null ? html`<span>${icon('hourglass', 'ico-sm')}${fmtDuration(h.duration_minutes)}</span>` : ''}
+        ${h.duration_minutes != null ? html`<span>${icon('hourglass', 'ico-sm')}${expDuration(h)}</span>`
+          : h.status === 'en_cours' && h.started_at ? html`<span class="gold">${icon('clock', 'ico-sm')}Sur le terrain depuis <span class="tnum" data-since="${h.started_at}">${fmtElapsed(elapsedSince(h.started_at))}</span></span>` : ''}
         <span>${icon('users', 'ico-sm')}${h.count}</span>
         ${h.is_leader ? html`<span class="gold">${icon('crown', 'ico-sm')}Chef d'expédition</span>` : ''}
         ${h.chest_opened ? html`<span class="gold">${icon('chest', 'ico-sm')}Coffre ouvert</span>` : ''}

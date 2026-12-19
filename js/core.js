@@ -124,6 +124,73 @@ export function fmtDuration(min) {
   const r = m % 60;
   return r ? `${h} h ${String(r).padStart(2, '0')}` : `${h} h`;
 }
+
+// ───────────────────────── Chronos en direct ─────────────────────────
+// Décalage avec l'horloge du serveur, mesuré à chaque get_me : tout le monde voit le même chrono,
+// même si l'heure de son téléphone n'est pas juste.
+let clockOffset = 0;
+export function syncClock(serverIso, sentAt, receivedAt) {
+  const t = Date.parse(serverIso);
+  if (!Number.isFinite(t) || receivedAt - sentAt > 4000) return;
+  clockOffset = t - (sentAt + receivedAt) / 2;
+}
+export const serverNow = () => Date.now() + clockOffset;
+
+const pad2 = (n) => String(n).padStart(2, '0');
+function splitElapsed(ms) {
+  const t = Math.max(0, Math.floor(Number(ms) / 1000)) || 0;
+  return { h: Math.floor(t / 3600), m: Math.floor((t % 3600) / 60), s: t % 60 };
+}
+// « 1 h 05 min 12 s », « 4 min 09 s », « 37 s »
+export function fmtElapsed(ms) {
+  const { h, m, s } = splitElapsed(ms);
+  if (h) return `${h} h ${pad2(m)} min ${pad2(s)} s`;
+  if (m) return `${m} min ${pad2(s)} s`;
+  return `${s} s`;
+}
+// La même chose en grands chiffres (fiche de l'expédition). Que des nombres : pas d'échappement à faire.
+export function chronoMarkup(ms) {
+  const { h, m, s } = splitElapsed(ms);
+  // w2 : deux chiffres sur une largeur fixe, pour que le chrono ne tremble pas à chaque seconde
+  return `${h ? `<b>${h}</b><i>h</i>` : ''}${h ? `<b class="w2">${pad2(m)}</b>` : `<b>${m}</b>`}<i>min</i><b class="w2">${pad2(s)}</b><i>s</i>`;
+}
+// Temps écoulé depuis une date, à afficher tout de suite (le chrono prend le relais ensuite).
+export const elapsedSince = (iso) => serverNow() - Date.parse(iso);
+
+// Durée d'une expédition rentrée : à la seconde quand le chrono du site l'a mesurée,
+// en minutes quand elle a été saisie ou corrigée à la main.
+export function expDuration(e) {
+  if (!e || e.duration_minutes == null) return '';
+  const ms = e.started_at && e.ended_at ? Date.parse(e.ended_at) - Date.parse(e.started_at) : NaN;
+  if (ms > 0 && ms % 60000 !== 0 && Math.max(1, Math.round(ms / 60000)) === Number(e.duration_minutes)) return fmtElapsed(ms);
+  return fmtDuration(e.duration_minutes);
+}
+
+// Tout élément [data-since] affiche le temps écoulé depuis sa date et avance tout seul, sans recharger.
+// data-chrono="rich" : grands chiffres. Le compteur s'arrête quand plus aucun chrono n'est affiché.
+const chronoShown = new WeakMap();
+let chronoTimer = 0;
+function paintChronos() {
+  const els = document.querySelectorAll('[data-since]');
+  const now = serverNow();
+  els.forEach((el) => {
+    const since = Date.parse(el.dataset.since);
+    if (!Number.isFinite(since)) return;
+    const rich = el.dataset.chrono === 'rich';
+    const out = rich ? chronoMarkup(now - since) : fmtElapsed(now - since);
+    if (chronoShown.get(el) === out) return;
+    chronoShown.set(el, out);
+    if (rich) el.innerHTML = out; else el.textContent = out;
+  });
+  return els.length > 0;
+}
+export function startChronos() {
+  if (!paintChronos() || chronoTimer) return;
+  chronoTimer = setInterval(() => {
+    if (!paintChronos()) { clearInterval(chronoTimer); chronoTimer = 0; }
+  }, 250);
+}
+
 export const hours = (min) => {
   const h = Number(min || 0) / 60;
   return h >= 10 ? num(h) : (Math.round(h * 10) / 10).toLocaleString('fr-FR');
@@ -318,6 +385,7 @@ export function openModal({ title, icon: ic, body, submit, cancel = 'Annuler', d
   const first = form.querySelector('[autofocus], input:not([type=hidden]):not([type=checkbox]):not([type=radio]), textarea, select');
   if (first && !('noAutofocus' in (first.dataset || {}))) setTimeout(() => first.focus(), 30);
   if (onMount) onMount(dlg, { close, error: showError });
+  startChronos();
   return { el: dlg, close, error: showError };
 }
 

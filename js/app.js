@@ -1,7 +1,7 @@
 // Démarrage, coquille (menu, barre du haut), navigation, notifications, temps réel.
 import {
   sb, state, html, raw, join, toast, go, rpc, q, isGerance, inBranch, fmtRel, debounce, modalOpen, friendly,
-  AppError, bind, branchById, wishesOf, branchesOf,
+  AppError, bind, branchById, wishesOf, branchesOf, syncClock, startChronos,
 } from './core.js';
 import { icon, defsSprite, ornament } from './icons.js';
 import { avatar, openLaunchModal, loading, errorView, roleLabel, safeColor } from './ui.js';
@@ -99,10 +99,18 @@ async function boot() {
   return enter();
 }
 
+// Profil et réglages ; l'heure du serveur qui vient avec cale les chronos des expéditions.
+async function fetchMe() {
+  const sentAt = Date.now();
+  const me = await rpc('get_me');
+  if (me && me.now) syncClock(me.now, sentAt, Date.now());
+  return me;
+}
+
 export async function enter() {
   let me;
   try {
-    me = await rpc('get_me');
+    me = await fetchMe();
   } catch (e) {
     return showFatal(e instanceof AppError ? e.message : friendly(e));
   }
@@ -134,7 +142,7 @@ function applyMe(me) {
 
 async function refreshMe() {
   try {
-    const me = await rpc('get_me');
+    const me = await fetchMe();
     if (!me) return;
     const sign = (p) => `${p.role}|${branchesOf(p).join(',')}|${p.status}|${p.display_name}|${p.avatar_hue}`;
     const before = state.me ? sign(state.me) : '';
@@ -178,7 +186,7 @@ function showStatus({ title, text, extra, poll }) {
     const t = setInterval(async () => {
       if (!document.body.contains(app.firstElementChild) || !state.session) { clearInterval(t); return; }
       try {
-        const me = await rpc('get_me');
+        const me = await fetchMe();
         if (me && me.profile.status === 'actif') { clearInterval(t); toast('Ton inscription est validée. Bienvenue dans la section !'); enter(); }
       } catch { /* on réessaie */ }
     }, 20000);
@@ -388,6 +396,7 @@ async function route({ silent = false } = {}) {
   const y = window.scrollY;
   view.replaceChildren(root);
   current = { page: r.page, ctx };
+  startChronos();
   if (silent) window.scrollTo(0, y);
   else {
     root.classList.add('view-enter');

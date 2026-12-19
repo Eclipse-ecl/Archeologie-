@@ -853,6 +853,16 @@ a.who-line:hover .name { color: var(--gold); }
 .exp-hero .facts .ico-sm { color: var(--ink-3); }
 .exp-hero .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
 .exp-hero .steps { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line); }
+/* Chrono en direct d'une expédition sur le terrain */
+.chrono-box { display: inline-flex; flex-direction: column; gap: 8px; margin-top: 18px; padding: 12px 20px 14px; border: 1px solid var(--gold-line); border-radius: var(--radius-sm); background: linear-gradient(180deg, rgba(226, 189, 107, .1), rgba(226, 189, 107, .03)); box-shadow: 0 14px 30px -22px rgba(226, 189, 107, .55); }
+.chrono-label { display: inline-flex; align-items: center; gap: 9px; font: 600 11.5px/1 var(--f-ui); letter-spacing: .16em; text-transform: uppercase; color: var(--gold); }
+.live-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--gold); animation: live 1.6s ease-out infinite; }
+@keyframes live { 0% { box-shadow: 0 0 0 0 rgba(226, 189, 107, .6); } 80%, 100% { box-shadow: 0 0 0 8px rgba(226, 189, 107, 0); } }
+.chrono-time { display: flex; align-items: baseline; flex-wrap: wrap; color: var(--ink); line-height: 1; }
+.chrono-time b { display: inline-block; font: 700 38px/1 var(--f-display); font-variant-numeric: tabular-nums lining-nums; }
+.chrono-time b.w2 { min-width: 1.32em; text-align: right; }
+.chrono-time i { font: 600 13px/1 var(--f-ui); font-style: normal; color: var(--ink-3); letter-spacing: .06em; margin: 0 14px 0 3px; }
+.chrono-time i:last-child { margin-right: 0; }
 
 .participant { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px 14px; align-items: center; padding: 14px 0; border-bottom: 1px solid var(--line); }
 .participant:last-child { border-bottom: 0; }
@@ -1782,6 +1792,8 @@ details.fold .fold-b { padding: 0 14px 14px; }
   .daily { padding: 20px; border-radius: 18px; }
   .daily .place { font-size: 29px; }
   .exp-hero, .profile-hero, .branch-hero, .vault { padding: 20px; border-radius: 18px; }
+  .chrono-box { display: flex; }
+  .chrono-time b { font-size: 32px; }
   .exp-hero h1, .profile-hero h1 { font-size: 25px; }
   .branch-hero h1 { font-size: 30px; }
   .branch-hero .emblem { width: 96px; height: 96px; right: 12px; top: 22px; transform: none; }
