@@ -1,7 +1,7 @@
 // Statistiques de la section.
 import { html, join, rpc, money, num, pct, hours, currency } from '../core.js';
 import { icon, resArt } from '../icons.js';
-import { pageHead, stat, emptyState } from '../ui.js';
+import { pageHead, stat, emptyState, byCategory } from '../ui.js';
 import { columnChart, hbarChart, wireCharts } from '../charts.js';
 
 // Couleurs validées (fond #1c1713) : rangs du plus faible au plus fort, puis butin et ventes
@@ -27,6 +27,7 @@ export async function render(ctx) {
   const anyExp = d.weeks.some((w) => w.mineure + w.majeure + w.legendaire > 0);
   const anyMoney = d.weeks.some((w) => Number(w.sales) || Number(w.loot));
   const resRows = d.resources.filter((r) => Number(r.revenue) > 0);
+  const quietCount = d.resources.filter((r) => !Number(r.looted) && !Number(r.sold) && !Number(r.quantity)).length;
   const branchMax = Math.max(1, ...d.branches.map((b) => Number(b.participations) || 0));
   const out = (Number(t.salaries) || 0) + (Number(t.economy) || 0);
   const share = (v) => (out > 0 ? Math.round((Number(v) / out) * 100) : 0);
@@ -67,9 +68,16 @@ export async function render(ctx) {
           }) : emptyState({ icon: 'receipt', text: 'Aucune vente pour le moment.', small: true })}
           <div class="table-wrap mt-lg"><table class="table">
             <thead><tr><th>Ressource</th><th class="num">Rapporté</th><th class="num">Vendu</th><th class="num">En stock</th><th class="num">Prix</th></tr></thead>
-            <tbody>${join(d.resources, (r) => html`<tr><td><span class="row">${resArt(r.icon)}<b>${r.name}</b></span></td>
-              <td class="num">${num(r.looted)}</td><td class="num">${num(r.sold)}</td><td class="num">${num(r.quantity)}</td><td class="num">${r.sellable === false ? html`<span class="faint">Non revendu</span>` : money(r.price)}</td></tr>`)}</tbody>
+            ${join(byCategory(d.resources), (g) => html`<tbody>
+              <tr class="group-row"><th colspan="5">${resArt(g.art)}${g.label}</th></tr>
+              ${join(g.list, (r) => {
+                const quiet = !Number(r.looted) && !Number(r.sold) && !Number(r.quantity);
+                return html`<tr${quiet ? html` data-quiet hidden` : ''}><td><span class="row">${resArt(r.icon)}<b>${r.name}</b></span></td>
+                  <td class="num">${num(r.looted)}</td><td class="num">${num(r.sold)}</td><td class="num">${num(r.quantity)}</td><td class="num">${r.sellable === false ? html`<span class="faint">Non revendu</span>` : money(r.price)}</td></tr>`;
+              })}
+            </tbody>`)}
           </table></div>
+          ${quietCount ? html`<div class="center mt"><button type="button" class="btn btn-ghost btn-sm btn-wrap" data-show-quiet>${icon('chev-d', 'ico-sm')}Afficher les ${quietCount} ressources jamais rapportées ni vendues</button></div>` : ''}
         </div>
       </section>
       <div class="stack-lg">
@@ -106,4 +114,11 @@ export async function render(ctx) {
       </div>
     </div>`);
   wireCharts(ctx.root);
+  const more = ctx.root.querySelector('[data-show-quiet]');
+  if (more) {
+    more.addEventListener('click', () => {
+      ctx.root.querySelectorAll('tr[data-quiet]').forEach((tr) => { tr.hidden = false; });
+      more.parentElement.remove();
+    });
+  }
 }

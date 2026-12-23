@@ -1,10 +1,130 @@
-// Casier d'un membre : ses expéditions, son temps, son butin, ses avis, ses salaires et ses médailles.
+// Casier d'un membre : ses expéditions, son temps, son butin, ses avis, ses salaires et ses médailles,
+// plus ce que le membre (ou la Gérance) y ajoute à la main.
 import {
-  html, join, rpc, bind, money, num, fmtDate, fmtRel, fmtDuration, plural, hours, dayParts, branchById, branchesOf,
-  expDuration, fmtElapsed, elapsedSince,
+  html, join, attr, rpc, bind, busy, toast, confirmBox, openModal, money, num, fmtDate, fmtRel, fmtDuration, plural, deN,
+  hours, dayParts, branchById, branchesOf, expDuration, fmtElapsed, elapsedSince,
 } from '../core.js';
 import { icon, resArt, stars, medalArt, lockerArt } from '../icons.js';
-import { avatar, branchChip, roleTag, tierBadge, statusBadge, stat, emptyState, safeColor } from '../ui.js';
+import {
+  avatar, branchChip, roleTag, tierBadge, statusBadge, stat, emptyState, safeColor, resOptions, todayDay, fmtDayShort,
+} from '../ui.js';
+
+// ───────── Ajouts à la main ─────────
+const ITEM_KIND = {
+  objet: { label: 'Objet', many: 'Objets', icon: 'archive', hint: 'Ce que tu gardes : un plan, une arme, un parchemin…' },
+  activite: { label: 'Activité', many: 'Activités', icon: 'flag', hint: 'Ce que tu as fait hors expédition : une mission, une escorte…' },
+  note: { label: 'Note', many: 'Notes', icon: 'feather', hint: 'Un souvenir, une remarque ou un objectif.' },
+};
+const itemKind = (k) => ITEM_KIND[k] || ITEM_KIND.note;
+
+function itemRow(it) {
+  const k = itemKind(it.kind);
+  return html`<li class="li-item k-${it.kind}" data-kind="${it.kind}">
+    <span class="li-ic${it.icon ? ' is-res' : ''}" aria-hidden="true">${it.icon ? resArt(it.icon) : icon(k.icon)}</span>
+    <div class="grow" style="min-width:0">
+      <div class="li-t"><b>${it.title}</b>${it.quantity && it.kind === 'objet' ? html`<span class="li-qty tnum">× ${num(it.quantity)}</span>` : ''}</div>
+      <div class="li-meta">
+        <span>${k.label}</span><span>${fmtDayShort(it.happened_on)}</span>
+        ${it.minutes ? html`<span>${icon('hourglass', 'ico-sm')}${fmtDuration(it.minutes)}</span>` : ''}
+        ${it.resource && it.resource !== it.title ? html`<span>${it.resource}</span>` : ''}
+        ${it.is_private ? html`<span class="li-priv">${icon('lock', 'ico-sm')}Privé</span>` : ''}
+        ${it.author ? html`<span>Ajouté par ${it.author.display_name}</span>` : ''}
+      </div>
+      ${it.details ? html`<p class="li-d">${it.details}</p>` : ''}
+    </div>
+    ${it.can_edit ? html`<span class="row li-act" style="gap:2px">
+      <button class="btn btn-ghost btn-icon btn-xs" type="button" data-act="item-edit" data-id="${it.id}" aria-label="Modifier ${it.title}">${icon('edit', 'ico-sm')}</button>
+      <button class="btn btn-ghost btn-icon btn-xs" type="button" data-act="item-del" data-id="${it.id}" aria-label="Retirer ${it.title}">${icon('trash', 'ico-sm')}</button></span>` : ''}
+  </li>`;
+}
+
+function itemsCard(d, p) {
+  const items = d.items;
+  const n = (k) => items.filter((it) => it.kind === k).length;
+  const mins = items.reduce((a, it) => a + (it.kind === 'activite' ? Number(it.minutes || 0) : 0), 0);
+  return html`<section class="card locker-items">
+    <div class="card-h wrap"><h2>${icon('archive')}Ajouté à la main</h2>
+      <span class="row" style="gap:8px">${items.length ? html`<span class="pill-num">${items.length}</span>` : ''}
+        ${d.can_add ? html`<button class="btn btn-gold btn-sm" type="button" data-act="item-add">${icon('plus', 'ico-sm')}Ajouter</button>` : ''}</span></div>
+    <div class="card-b">
+      ${items.length ? html`
+        <div class="toolbar">
+          <div class="seg" role="group" aria-label="Filtrer les ajouts">
+            <button class="on" type="button" data-act="item-filter" data-f="tous">Tout <span class="n">${items.length}</span></button>
+            ${join(Object.entries(ITEM_KIND), ([k, v]) => html`<button type="button" data-act="item-filter" data-f="${k}"${attr(!n(k), 'disabled')}>${v.many} <span class="n">${n(k)}</span></button>`)}
+          </div>
+          ${mins ? html`<span class="xsmall faint">${icon('hourglass', 'ico-sm')} ${fmtDuration(mins)} d'activités hors expédition</span>` : ''}
+        </div>
+        <ul class="li-list">${join(items, itemRow)}</ul>
+        <p class="xsmall faint mt">Ces ajouts ne changent ni l'entrepôt ni la paie.${d.is_me || d.full ? ' Les éléments privés ne sont visibles que par le membre et la Gérance.' : ''}</p>`
+      : emptyState({ icon: 'archive', small: true,
+        text: d.is_me ? "Rien d'ajouté pour le moment. Note ici ce qui ne passe pas par les expéditions, comme un plan que tu gardes ou une mission faite en dehors."
+          : `${p.display_name} n'a rien ajouté à la main pour le moment.`,
+        action: d.can_add ? html`<button class="btn btn-outline btn-sm" type="button" data-act="item-add">${icon('plus', 'ico-sm')}Ajouter au casier</button>` : '' })}
+    </div>
+  </section>`;
+}
+
+function openItemModal({ owner, isMe, item, resources, onDone }) {
+  const today = todayDay();
+  const kind0 = item ? item.kind : 'objet';
+  const h0 = item && item.minutes ? Math.floor(item.minutes / 60) : '';
+  const m0 = item && item.minutes ? item.minutes % 60 : '';
+  openModal({
+    title: item ? `Modifier « ${item.title} »` : isMe ? 'Ajouter à mon casier' : `Ajouter au casier ${deN(owner.display_name)}`,
+    icon: 'archive',
+    body: html`<div class="form">
+      <div class="field"><span class="label">Type</span>
+        <div class="choice-grid">${join(Object.entries(ITEM_KIND), ([k, v]) => html`<label class="choice"><input type="radio" name="kind" value="${k}"${attr(kind0 === k, 'checked')}>
+          <span class="c-title">${icon(v.icon, 'ico-sm')} ${v.label}</span><span class="c-sub">${v.hint}</span></label>`)}</div></div>
+      <div class="field"><label for="li-t">Titre</label><input class="input" id="li-t" name="title" maxlength="120" required value="${item ? item.title : ''}" placeholder="Ex. Plan de botte T3"></div>
+      <div class="form-row" data-for="objet">
+        <div class="field"><label for="li-r">Ressource (facultatif)</label><select class="select" id="li-r" name="res"><option value="">Aucune : objet libre</option>${resOptions(resources, { selected: item ? item.resource_id : null })}</select></div>
+        <div class="field"><label for="li-q">Quantité</label><input class="input num" id="li-q" name="qty" type="number" min="1" max="1000000" inputmode="numeric" value="${item && item.quantity ? item.quantity : 1}"></div>
+      </div>
+      <div class="form-row" data-for="activite">
+        <div class="field"><label for="li-h">Durée : heures</label><input class="input num" id="li-h" name="h" type="number" min="0" max="1600" inputmode="numeric" value="${h0}" placeholder="0"></div>
+        <div class="field"><label for="li-m">et minutes</label><input class="input num" id="li-m" name="m" type="number" min="0" max="59" inputmode="numeric" value="${m0}" placeholder="0"></div>
+      </div>
+      <div class="field"><label for="li-dt">Date</label><input class="input" id="li-dt" type="date" name="date" required max="${today}" value="${item ? item.happened_on : today}"></div>
+      <div class="field"><label for="li-d">Détails (facultatif)</label><textarea class="textarea" id="li-d" name="details" maxlength="2000">${item ? item.details : ''}</textarea></div>
+      <label class="switch"><input type="checkbox" name="private"${attr(item && item.is_private, 'checked')}><span><b>Privé</b> : visible seulement par ${isMe ? 'toi' : owner.display_name} et la Gérance</span></label>
+      <p class="xsmall faint">Un ajout à la main ne change ni l'entrepôt ni la paie.</p>
+    </div>`,
+    submit: item ? 'Enregistrer' : 'Ajouter',
+    onMount: (dlg) => {
+      const sync = () => {
+        const k = (dlg.querySelector('[name="kind"]:checked') || {}).value || 'objet';
+        dlg.querySelectorAll('[data-for]').forEach((el) => { el.hidden = el.dataset.for !== k; });
+      };
+      sync();
+      dlg.addEventListener('change', (e) => {
+        if (e.target.name === 'kind') sync();
+        // Une ressource choisie sans titre donne son nom au titre
+        if (e.target.name === 'res' && e.target.value) {
+          const t = dlg.querySelector('[name="title"]');
+          if (!t.value.trim()) t.value = e.target.selectedOptions[0].textContent.trim();
+        }
+      });
+    },
+    onSubmit: async (f, v) => {
+      const kind = v.kind || 'objet';
+      const title = (v.title || '').trim();
+      if (title.length < 2) throw new Error('Donne un titre.');
+      const minutes = Math.round(Number(v.h || 0) * 60 + Number(v.m || 0));
+      if (kind === 'objet' && !(Number(v.qty) >= 1)) throw new Error('Indique une quantité (1 au moins).');
+      await rpc('save_locker_item', {
+        p_id: item ? item.id : null, p_user: owner.id, p_kind: kind, p_title: title,
+        p_resource: kind === 'objet' ? v.res || null : null,
+        p_quantity: kind === 'objet' ? Math.round(Number(v.qty)) : null,
+        p_minutes: kind === 'activite' && minutes > 0 ? minutes : null,
+        p_date: v.date || today, p_details: v.details || '', p_private: !!f.querySelector('[name="private"]').checked,
+      });
+      toast(item ? 'Élément mis à jour.' : isMe ? 'Ajouté à ton casier.' : `Ajouté au casier ${deN(owner.display_name)}.`);
+      await onDone();
+    },
+  });
+}
 
 const MEDALS = [
   { icon: 'flag', name: 'Premier pas', desc: 'Terminer une expédition', v: (s) => s.expeditions, goal: 1, rib: '#5b6bd8' },
@@ -57,7 +177,7 @@ export async function render(ctx) {
   const s = d.stats;
   const full = !!d.full;
   const b = p.branch ? branchById(p.branch) : null;
-  ctx.setTitle(d.is_me ? 'Mon casier' : `Casier de ${p.display_name}`, d.is_me ? null : ['Membres', '#/membres']);
+  ctx.setTitle(d.is_me ? 'Mon casier' : `Casier ${deN(p.display_name)}`, d.is_me ? null : ['Membres', '#/membres']);
 
   const upcoming = d.history.filter((h) => ['ouverte', 'en_cours'].includes(h.status));
   const past = d.history.filter((h) => !['ouverte', 'en_cours'].includes(h.status));
@@ -84,7 +204,9 @@ export async function render(ctx) {
           ${p.last_seen_at ? html`<span class="badge plain">${icon('clock', 'ico-sm')}${online ? 'En ligne' : `Vu ${fmtRel(p.last_seen_at)}`}</span>` : ''}
         </div>
         ${p.bio ? html`<p class="bio">${p.bio}</p>` : d.is_me ? html`<p class="bio faint">Ajoute une présentation de ton personnage depuis ton profil.</p>` : ''}
-        ${d.is_me ? html`<div class="row-wrap mt"><a class="btn btn-outline btn-sm" href="#/profil">${icon('edit', 'ico-sm')}Modifier mon profil</a></div>` : ''}
+        ${d.is_me || d.can_add ? html`<div class="row-wrap mt">
+          ${d.is_me ? html`<a class="btn btn-outline btn-sm" href="#/profil">${icon('edit', 'ico-sm')}Modifier mon profil</a>` : ''}
+          ${d.can_add ? html`<button class="btn btn-ghost btn-sm" type="button" data-act="item-add">${icon('plus', 'ico-sm')}Ajouter au casier</button>` : ''}</div>` : ''}
       </div>
       ${lockerArt()}
     </section>
@@ -113,6 +235,7 @@ export async function render(ctx) {
             : emptyState({ icon: 'compass', title: 'Casier vide pour le moment', text: d.is_me ? 'Inscris-toi à une expédition : à son retour, elle sera rangée ici avec sa durée et son butin.' : "Ce membre n'a pas encore d'expédition terminée.",
               action: d.is_me ? html`<a class="btn btn-gold" href="#/expeditions">${icon('compass')}Voir les expéditions</a>` : '' })}</div>
         </section>
+        ${Array.isArray(d.items) ? itemsCard(d, p) : ''}
       </div>
       <div class="stack-lg">
         <section class="card">
@@ -138,5 +261,28 @@ export async function render(ctx) {
         </section>` : ''}
       </div>
     </div>`);
-  bind(ctx.root, { retry: () => ctx.refresh() });
+  const items = d.items || [];
+  let resources = null;
+  const loadRes = async () => {
+    if (!resources) resources = (await rpc('get_stock')).resources.filter((r) => r.active);
+    return resources;
+  };
+  const openItem = (el, item) => busy(el, async () => {
+    openItemModal({ owner: p, isMe: d.is_me, item, resources: await loadRes(), onDone: ctx.refresh });
+  });
+  bind(ctx.root, {
+    retry: () => ctx.refresh(),
+    'item-add': (el) => openItem(el, null),
+    'item-edit': (el) => openItem(el, items.find((it) => it.id === el.dataset.id)),
+    'item-del': async (el) => {
+      const it = items.find((x) => x.id === el.dataset.id);
+      if (!it || !(await confirmBox({ title: `Retirer « ${it.title} » ?`, text: 'Il disparaîtra du casier.', confirm: 'Retirer', danger: true }))) return;
+      await busy(el, async () => { await rpc('delete_locker_item', { p_id: it.id }); await ctx.refresh(); }, 'Retiré du casier.');
+    },
+    'item-filter': (el) => {
+      const f = el.dataset.f;
+      el.parentElement.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === el));
+      ctx.root.querySelectorAll('.li-item').forEach((li) => { li.hidden = f !== 'tous' && li.dataset.kind !== f; });
+    },
+  });
 }

@@ -1,12 +1,15 @@
-// Entrepôt : stock des ressources, ventes, mouvements, demandes logistiques.
+// Entrepôt : stock des ressources, ventes, mouvements, demandes à l'entrepôt.
 import {
   html, join, attr, rpc, q, sb, bind, money, num, signed, fmtDateTime, fmtRel, plural, toast, busy, openModal,
   confirmBox, currency, MOVE_KIND, REQUEST_STATUS, isGerance,
 } from '../core.js';
 import { icon, resArt } from '../icons.js';
-import { pageHead, stat, emptyState } from '../ui.js';
+import {
+  pageHead, stat, emptyState, RES_CATS, resCat, lowAlertOn, unitLabel, resHay, matcher, byCategory, planInfo, planTierTag,
+  planBoard, resOptions, resSearch, wireResSearch, normText, catLabel,
+} from '../ui.js';
 
-// ───────── Vente (réutilisée par la trésorerie et la page Rayonnement) ─────────
+// ───────── Vente (réutilisée par la trésorerie) ─────────
 // Remise accordée sur une vente : la base applique le même taux et le même arrondi
 export const DISCOUNT = 10;
 export const discounted = (t) => Math.round((Number(t) || 0) * (100 - DISCOUNT) / 100);
@@ -24,7 +27,11 @@ export const saleAmount = (s, cls) => (s.discount_pct && s.gross
 export function openSaleModal(resources, onDone, preset) {
   // Les ressources qui ne se revendent pas (le Sac de voleur) ne sont pas proposées
   const res = (resources || []).filter((r) => r.active !== false && r.sellable !== false);
-  const opts = (sel) => join(res, (r) => html`<option value="${r.id}" data-price="${r.price}" data-qty="${r.quantity}"${attr(sel === r.id, 'selected')}>${r.name} (${num(r.quantity)} en stock)</option>`);
+  const opts = (sel) => resOptions(res, {
+    selected: sel,
+    label: (r) => `${r.name} (${num(r.quantity)} en stock)`,
+    extra: (r) => html` data-price="${r.price}" data-qty="${r.quantity}"`,
+  });
   const line = (rid) => {
     const r = res.find((x) => x.id === rid) || res[0];
     return html`<div class="cart-line" data-line>
@@ -156,7 +163,7 @@ export function openMoveModal(resources, onDone, preset) {
     title: 'Mouvement de stock',
     icon: 'crate',
     body: html`<div class="form">
-      <div class="field"><label for="m-r">Ressource</label><select class="select" id="m-r" name="res">${join(res, (r) => html`<option value="${r.id}"${attr(preset === r.id, 'selected')}>${r.name} (${num(r.quantity)} en stock)</option>`)}</select></div>
+      <div class="field"><label for="m-r">Ressource</label><select class="select" id="m-r" name="res">${resOptions(res, { selected: preset, label: (r) => `${r.name} (${num(r.quantity)} en stock)` })}</select></div>
       <div class="field"><span class="label">Type</span>
         <div class="choice-grid">
           <label class="choice"><input type="radio" name="kind" value="depot" checked><span class="c-title">${icon('arrow-down', 'ico-sm')} Dépôt</span><span class="c-sub">Entrée hors expédition</span></label>
@@ -189,7 +196,7 @@ export function openMoveModal(resources, onDone, preset) {
   });
 }
 
-// ───────── Prix de vente (Rayonnement et Gérance) ─────────
+// ───────── Prix de vente (la Gérance et l'intendance) ─────────
 export function openPricesModal(resources, onDone) {
   const res = (resources || []).filter((r) => r.active !== false && r.sellable !== false);
   openModal({
@@ -198,10 +205,15 @@ export function openPricesModal(resources, onDone) {
     wide: true,
     body: html`<div class="form">
       <p class="muted small">Le prix sert à estimer la valeur du butin et du stock, et pré-remplit les ventes. Les ventes déjà faites gardent leur prix.</p>
-      <div class="stack-sm">${join(res, (r) => html`<div class="price-line">${resArt(r.icon)}
-        <div class="meta grow"><b>${r.name}</b><small>${num(r.quantity)} en stock · valeur <span class="tnum" data-val="${r.id}">${money(r.quantity * r.price)}</span></small></div>
-        <div class="input-group"><input class="input input-sm num" type="number" min="0" step="1" inputmode="numeric" required name="price_${r.id}" value="${r.price}" data-qty="${r.quantity}" data-rid="${r.id}" data-old="${r.price}" aria-label="Prix de ${r.name}"><span class="addon">${currency()}</span></div>
-      </div>`)}</div>
+      ${resSearch()}
+      ${join(byCategory(res), (g) => html`<div class="price-group" data-group>
+        <div class="kicker-line"><h2>${resArt(g.art, 'res-art kicker-art')}${g.label}</h2></div>
+        <div class="stack-sm">${join(g.list, (r) => html`<div class="price-line" data-hay="${resHay(r)}">${resArt(r.icon)}
+          <div class="meta grow"><b>${r.name}</b><small>${num(r.quantity)} en stock · valeur <span class="tnum" data-val="${r.id}">${money(r.quantity * r.price)}</span></small></div>
+          <div class="input-group"><input class="input input-sm num" type="number" min="0" step="1" inputmode="numeric" required name="price_${r.id}" value="${r.price}" data-qty="${r.quantity}" data-rid="${r.id}" data-old="${r.price}" aria-label="Prix de ${r.name}"><span class="addon">${currency()}</span></div>
+        </div>`)}</div>
+      </div>`)}
+      <p class="small faint center" data-res-none hidden>Aucune ressource ne correspond à ta recherche.</p>
       <div class="cart-total mt"><span class="muted">Valeur du stock avec ces prix</span><b data-stock-total>0</b></div>
     </div>`,
     submit: 'Enregistrer les prix',
@@ -216,7 +228,8 @@ export function openPricesModal(resources, onDone) {
         });
         dlg.querySelector('[data-stock-total]').textContent = money(t);
       };
-      dlg.addEventListener('input', upd);
+      dlg.addEventListener('input', (e) => { if (!e.target.matches('[data-res-q]')) upd(); });
+      wireResSearch(dlg);
       upd();
     },
     onSubmit: async (form) => {
@@ -231,15 +244,15 @@ export function openPricesModal(resources, onDone) {
   });
 }
 
-export function openRequestModal(resources, onDone) {
+export function openRequestModal(resources, onDone, preset) {
   openModal({
-    title: 'Demande à la logistique',
+    title: "Demande à l'entrepôt",
     icon: 'inbox',
     body: html`<div class="form">
-      <p class="muted small">Rayonnement reçoit ta demande et te répond ici. Elle peut sortir les ressources de l'entrepôt pour toi.</p>
+      <p class="muted small">La Gérance et l'intendance reçoivent ta demande et te répondent ici. Elles peuvent sortir les ressources de l'entrepôt pour toi.</p>
       <div class="field"><label for="q-t">Objet</label><input class="input" id="q-t" name="title" maxlength="140" required placeholder="Ex. Bois pour réparer le camp"></div>
       <div class="form-row">
-        <div class="field"><label for="q-r">Ressource (facultatif)</label><select class="select" id="q-r" name="res"><option value="">Aucune en particulier</option>${join(resources, (r) => html`<option value="${r.id}">${r.name}</option>`)}</select></div>
+        <div class="field"><label for="q-r">Ressource (facultatif)</label><select class="select" id="q-r" name="res"><option value="">Aucune en particulier</option>${resOptions(resources || [], { selected: preset })}</select></div>
         <div class="field"><label for="q-q">Quantité</label><input class="input num" id="q-q" name="qty" type="number" min="1" inputmode="numeric" data-num></div>
       </div>
       <div class="field"><label for="q-d">Détails</label><textarea class="textarea" id="q-d" name="details" maxlength="2000" placeholder="Pour quoi, pour quand…"></textarea></div>
@@ -250,7 +263,7 @@ export function openRequestModal(resources, onDone) {
       await q(sb.from('supply_requests').insert({
         title: d.title, details: d.details || '', resource_id: d.res || null, quantity: d.qty ? Math.round(d.qty) : null,
       }));
-      toast('Demande envoyée à Rayonnement.');
+      toast("Demande envoyée à l'intendance.");
       if (onDone) await onDone();
     },
   });
@@ -295,6 +308,113 @@ export function requestRow(r, canManage) {
   </li>`;
 }
 
+// ───────── Rangement de l'entrepôt ─────────
+// Recherche, catégorie et « en stock seulement » restent d'un affichage à l'autre de la page.
+const view = { q: '', cat: 'all', stocked: false };
+const SHELF_KEY = 'arch.entrepot.replie';
+const closedShelves = () => { try { return new Set(JSON.parse(localStorage.getItem(SHELF_KEY) || '[]')); } catch { return new Set(); } };
+const saveClosed = (set) => { try { localStorage.setItem(SHELF_KEY, JSON.stringify([...set])); } catch { /* stockage indisponible */ } };
+
+const isLow = (r, alert) => r.active && lowAlertOn(r) && r.quantity <= alert;
+
+function tile(r, alert) {
+  const low = isLow(r, alert);
+  return html`<button type="button" class="rtile${low ? ' low' : ''}${r.quantity ? '' : ' zero'}${r.active ? '' : ' inactive'}" data-act="res" data-id="${r.id}" data-hay="${resHay(r)}" data-qty="${r.quantity}" aria-label="${r.name} : ${num(r.quantity)} ${unitLabel(r, r.quantity)}">
+    ${resArt(r.icon)}
+    <span class="rt-name">${r.name}</span>
+    <span class="rt-qty"><b class="tnum">${num(r.quantity)}</b><small>${unitLabel(r, r.quantity)}</small>
+      ${low ? html`<span class="rt-flag">${r.quantity ? 'Stock bas' : 'Épuisé'}</span>` : ''}${r.active ? '' : html`<span class="rt-flag off">Désactivée</span>`}</span>
+    <span class="rt-sub">${r.sellable === false ? 'Ne se revend pas' : html`${money(r.price)} <i>l'unité</i>`}</span>
+  </button>`;
+}
+
+// Armoire à plans : pièces en lignes, tiers en colonnes
+function planGrid(board) {
+  return html`<div class="plan-wrap"><table class="plan-grid">
+    <thead><tr><th scope="col"><span class="sr-only">Pièce</span></th>${join(board.tiers, (t) => html`<th scope="col">${planTierTag(t)}</th>`)}<th scope="col" class="pg-total">Total</th></tr></thead>
+    <tbody>${join(board.rows, (row) => {
+      const total = [...row.cells.values()].reduce((a, r) => a + Number(r.quantity || 0), 0);
+      return html`<tr data-prow>
+        <th scope="row"><span class="pg-piece">${resArt(row.icon)}<span>${row.label}</span></span></th>
+        ${join(board.tiers, (t) => {
+          const r = row.cells.get(t);
+          return r
+            ? html`<td><button type="button" class="pcell${r.quantity ? ' has' : ''}${r.active ? '' : ' inactive'}" data-act="res" data-id="${r.id}" data-hay="${resHay(r)}" data-qty="${r.quantity}" title="${r.name}" aria-label="${r.name} : ${num(r.quantity)}"><b class="tnum">${num(r.quantity)}</b><small>${r.sellable === false ? 'Non revendu' : money(r.price)}</small></button></td>`
+            : html`<td><span class="pcell none"><span class="sr-only">Pas de plan ${row.label} T${t}</span></span></td>`;
+        })}
+        <td class="pg-total tnum">${num(total)}</td>
+      </tr>`;
+    })}</tbody></table></div>`;
+}
+
+function shelf(g, alert, closed) {
+  const units = g.list.reduce((a, r) => a + Number(r.quantity || 0), 0);
+  const value = g.list.reduce((a, r) => a + (r.sellable === false ? 0 : Number(r.value || 0)), 0);
+  const board = g.id === 'plans' ? planBoard(g.list) : null;
+  const loose = board ? board.others : g.list;
+  return html`<section class="card shelf${closed ? ' closed' : ''}" data-shelf="${g.id}">
+    <button type="button" class="shelf-h" data-act="shelf" aria-expanded="${closed ? 'false' : 'true'}">
+      <span class="shelf-art">${resArt(g.art)}</span>
+      <span class="shelf-t"><b>${g.label}</b><small>${plural(g.list.length, 'ressource', 'ressources')} · ${plural(units, 'unité', 'unités')}${value ? ` · ${money(value)}` : ''}</small></span>
+      <span class="shelf-n tnum" data-shelf-n>${g.list.length}</span>
+      ${icon('chev-d', 'ico shelf-chev')}
+    </button>
+    <div class="shelf-b">
+      ${board && board.rows.length ? planGrid(board) : ''}
+      ${loose.length ? html`<div class="tiles${board && board.rows.length ? ' mt' : ''}">${join(loose, (r) => tile(r, alert))}</div>` : ''}
+    </div>
+  </section>`;
+}
+
+// Fiche d'une ressource : chiffres, derniers mouvements et actions
+function openResSheet(r, d, can, refresh, activeRes) {
+  const plan = planInfo(r);
+  const low = isLow(r, d.alert);
+  const moves = d.movements.filter((m) => (m.resource_id ? m.resource_id === r.id : m.resource === r.name)).slice(0, 6);
+  const sellOk = can && r.active && r.sellable !== false;
+  openModal({
+    title: r.name,
+    icon: 'crate',
+    body: html`<div class="res-sheet">
+      <div class="rs-head">${resArt(r.icon, 'res-art rs-art')}
+        <div class="rs-main">
+          <div class="row-wrap">${resArt(RES_CATS.find((c) => c.id === resCat(r)).art, 'res-art rs-cat')}<span class="badge plain">${catLabel(resCat(r))}</span>${plan ? planTierTag(plan.tier) : ''}
+            ${low ? html`<span class="badge warn">${icon('alert', 'ico-sm')}${r.quantity ? 'Stock bas' : 'Épuisé'}</span>` : ''}${r.active ? '' : html`<span class="badge plain">Désactivée</span>`}</div>
+          <div class="rs-qty"><b class="tnum">${num(r.quantity)}</b><span>${unitLabel(r, r.quantity)} en stock</span></div>
+          <div class="small muted">${r.sellable === false ? 'Ne se revend pas' : html`${money(r.price)} l'unité · valeur du stock <b class="tnum">${money(r.value)}</b>`}</div>
+        </div>
+      </div>
+      ${r.description ? html`<p class="small muted pre">${r.description}</p>` : ''}
+      <dl class="facts rs-facts">
+        <div><dt>Rapporté (total)</dt><dd>${num(r.looted)}</dd></div>
+        <div><dt>Vendu (total)</dt><dd>${r.sellable === false ? '·' : num(r.sold)}</dd></div>
+        <div><dt>Entrées sur 30 jours</dt><dd class="${Number(r.in_30) ? 'amount-pos' : ''}">${signed(r.in_30)}</dd></div>
+        <div><dt>Sorties sur 30 jours</dt><dd class="${Number(r.out_30) ? 'amount-neg' : ''}">${Number(r.out_30) ? signed(-r.out_30) : '0'}</dd></div>
+      </dl>
+      <div class="kicker-line"><h2>Derniers mouvements</h2></div>
+      ${moves.length ? html`<ul class="list">${join(moves, (m) => html`<li>
+          <div class="grow" style="min-width:0"><b>${MOVE_KIND[m.kind] || m.kind}</b><div class="xsmall faint">${fmtDateTime(m.created_at)}${m.actor ? ` · ${m.actor.display_name}` : ''}${m.expedition_num ? ` · expédition n°${m.expedition_num}` : m.sale_num ? ` · vente n°${m.sale_num}` : m.note ? ` · ${m.note}` : ''}</div></div>
+          <b class="tnum ${m.delta > 0 ? 'amount-pos' : 'amount-neg'}">${signed(m.delta)}</b>
+        </li>`)}</ul>`
+        : html`<p class="small faint">Aucun mouvement récent pour cette ressource.</p>`}
+    </div>`,
+    footLeft: html`${sellOk ? html`<button type="button" class="btn btn-gold btn-sm" data-sheet="sell"${attr(!r.quantity, 'disabled')}>${icon('receipt', 'ico-sm')}Vendre</button>` : ''}
+      ${can && r.active ? html`<button type="button" class="btn btn-outline btn-sm" data-sheet="move">${icon('sliders', 'ico-sm')}Mouvement</button>` : ''}
+      ${!can && r.active ? html`<button type="button" class="btn btn-outline btn-sm" data-sheet="request">${icon('inbox', 'ico-sm')}En demander</button>` : ''}
+      ${isGerance() ? html`<a class="btn btn-ghost btn-sm" href="#/gerance/ressources" data-close>${icon('edit', 'ico-sm')}Modifier</a>` : ''}`,
+    onMount: (dlg, api) => {
+      dlg.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-sheet]');
+        if (!b) return;
+        api.close();
+        if (b.dataset.sheet === 'sell') openSaleModal(activeRes, refresh, r.id);
+        if (b.dataset.sheet === 'move') openMoveModal(activeRes, refresh, r.id);
+        if (b.dataset.sheet === 'request') openRequestModal(activeRes, refresh, r.id);
+      });
+    },
+  });
+}
+
 export async function render(ctx) {
   const d = await rpc('get_stock');
   const res = d.resources;
@@ -305,11 +425,15 @@ export async function render(ctx) {
   const in30 = activeRes.reduce((a, r) => a + Number(r.in_30 || 0), 0);
   const out30 = activeRes.reduce((a, r) => a + Number(r.out_30 || 0), 0);
   const openReq = d.requests.filter((r) => ['ouverte', 'en_cours'].includes(r.status));
+  const groups = byCategory(res);
+  if (view.cat !== 'all' && !groups.some((g) => g.id === view.cat)) view.cat = 'all';
+  const closed = closedShelves();
+  const lowList = activeRes.filter((r) => isLow(r, d.alert));
 
   ctx.root.innerHTML = String(html`
     ${pageHead({
       icon: 'crate',
-      eyebrow: 'Logistique',
+      eyebrow: 'Intendance',
       title: 'Entrepôt',
       desc: "Le stock de la section. Le butin des expéditions y entre à la clôture, les ventes en sortent et remplissent la trésorerie.",
       actions: html`${can ? html`<button class="btn btn-gold" data-act="sell">${icon('receipt')}Nouvelle vente</button>
@@ -317,36 +441,34 @@ export async function render(ctx) {
         <button class="btn btn-outline" data-act="move">${icon('crate')}Mouvement</button>` : ''}
         <button class="btn btn-ghost" data-act="request">${icon('inbox')}Faire une demande</button>`,
     })}
-    ${can ? '' : html`<div class="notice" style="margin-bottom:18px">${icon('info')}<div>Seuls les membres de <b>Rayonnement</b> et la Gérance gèrent l'entrepôt et les ventes. Tu peux faire une demande à la logistique.</div></div>`}
+    ${can ? '' : html`<div class="notice" style="margin-bottom:18px">${icon('info')}<div>L'entrepôt et les ventes sont gérés par la Gérance et les membres qu'elle a mis à l'<b>intendance</b>. Besoin de quelque chose ? Fais une demande.</div></div>`}
     <div class="grid g-4">
       ${stat({ label: 'Valeur du stock', icon: 'coins', value: money(totalValue), sub: 'Au prix de vente actuel' })}
       ${stat({ label: 'Unités en stock', icon: 'crate', value: num(totalUnits), sub: plural(activeRes.length, 'ressource', 'ressources') })}
       ${stat({ label: 'Entrées sur 30 jours', icon: 'arrow-down', value: num(in30), sub: 'Butin et dépôts' })}
       ${stat({ label: 'Sorties sur 30 jours', icon: 'arrow-up', value: num(out30), sub: 'Ventes et retraits' })}
     </div>
-    <div class="res-grid mt-lg">${join(res, (r) => {
-      const low = r.active && r.quantity <= d.alert;
-      return html`<article class="res${low ? ' low' : ''}${r.active ? '' : ' inactive'}">
-        <div class="top">${resArt(r.icon)}<div style="min-width:0"><h3>${r.name}</h3></div></div>
-        <div class="qty"><b>${num(r.quantity)}</b><span>${r.unit === 'unité' ? (r.quantity > 1 ? 'unités' : 'unité') : r.unit}</span>
-          ${low ? html`<span class="badge warn low-tag">${icon('alert', 'ico-sm')}${r.quantity ? 'Stock bas' : 'Épuisé'}</span>` : ''}
-          ${!r.active ? html`<span class="badge plain low-tag">Désactivée</span>` : ''}</div>
-        ${r.sellable === false ? html`<dl class="facts">
-          <div><dt>Prix de vente</dt><dd class="faint">Ne se revend pas</dd></div>
-          <div><dt>Rapporté (total)</dt><dd>${num(r.looted)}</dd></div>
-        </dl>` : html`<dl class="facts">
-          <div><dt>Prix de vente</dt><dd>${money(r.price)}</dd></div>
-          <div><dt>Valeur</dt><dd>${money(r.value)}</dd></div>
-          <div><dt>Rapporté (total)</dt><dd>${num(r.looted)}</dd></div>
-          <div><dt>Vendu (total)</dt><dd>${num(r.sold)}</dd></div>
-        </dl>`}
-        ${r.description ? html`<p class="small muted">${r.description}</p>` : ''}
-        ${can && r.active ? html`<div class="actions">
-          ${r.sellable === false ? '' : html`<button class="btn btn-outline btn-sm" data-act="sell" data-id="${r.id}"${attr(!r.quantity, 'disabled')}>${icon('receipt', 'ico-sm')}Vendre</button>`}
-          <button class="btn btn-ghost btn-sm" data-act="move" data-id="${r.id}">${icon('sliders', 'ico-sm')}Mouvement</button></div>` : ''}
-      </article>`;
-    })}</div>
-    ${isGerance() ? html`<p class="xsmall faint mt">Les prix se changent avec le bouton « Prix ». Noms, icônes et nouvelles ressources : <a class="gold" href="#/gerance/ressources">Gérance → Ressources</a>.</p>` : ''}
+
+    <div class="store mt-lg">
+      <div class="store-tools">
+        <label class="search store-search"><span class="sr-only">Chercher dans l'entrepôt</span>${icon('search')}
+          <input class="input" type="search" enterkeyhint="search" autocomplete="off" placeholder="Chercher : fer, botte T3…" value="${view.q}" data-input="store-q" data-store-q>
+          <kbd class="store-kbd" aria-hidden="true">/</kbd></label>
+        <div class="seg store-cats" role="group" aria-label="Catégories">
+          <button type="button" class="${view.cat === 'all' ? 'on' : ''}" data-act="cat" data-k="all" aria-pressed="${view.cat === 'all'}">Tout <span class="n" data-cat-n="all">${res.length}</span></button>
+          ${join(groups, (g) => html`<button type="button" class="${view.cat === g.id ? 'on' : ''}" data-act="cat" data-k="${g.id}" aria-pressed="${view.cat === g.id}">${resArt(g.art, 'res-art seg-art')}${g.label} <span class="n" data-cat-n="${g.id}">${g.list.length}</span></button>`)}
+        </div>
+        <label class="switch store-stocked"><input type="checkbox" data-change="stocked"${attr(view.stocked, 'checked')}><span>En stock seulement</span></label>
+      </div>
+      ${lowList.length ? html`<div class="store-low">${icon('alert', 'ico-sm')}<span><b>${plural(lowList.length, 'ressource presque épuisée', 'ressources presque épuisées')}</b> : ${lowList.map((r) => r.name).join(', ')}.</span></div>` : ''}
+      <div class="stack-lg shelves">${join(groups, (g) => shelf(g, d.alert, closed.has(g.id)))}</div>
+      <div data-store-none hidden>${emptyState({
+        icon: 'search', title: 'Rien trouvé', small: true,
+        text: "Aucune ressource ne correspond. Essaie un autre mot, ou une partie du nom (« lingot », « T3 »).",
+        action: html`<button type="button" class="btn btn-outline btn-sm" data-act="store-clear">${icon('x', 'ico-sm')}Effacer la recherche</button>`,
+      })}</div>
+    </div>
+    ${isGerance() ? html`<p class="xsmall faint mt">Les prix se changent avec le bouton « Prix ». Noms, catégories, icônes et nouvelles ressources : <a class="gold" href="#/gerance/ressources">Gérance → Ressources</a>.</p>` : ''}
 
     <div class="grid g-main mt-lg">
       <section class="card">
@@ -368,11 +490,11 @@ export async function render(ctx) {
       <section class="card">
         <div class="card-h"><h2>${icon('coins')}Prix de vente</h2>${can ? html`<button class="btn btn-outline btn-sm" data-act="prices">${icon('edit', 'ico-sm')}Modifier</button>` : ''}</div>
         <div class="card-b">
-          <ul class="list">${join(activeRes.filter((r) => r.sellable !== false), (r) => html`<li>${resArt(r.icon)}<span class="grow">${r.name}</span><b class="tnum nowrap">${money(r.price)}</b></li>`)}</ul>
+          <p class="small muted">Chaque ressource affiche son prix dans l'entrepôt. Touche une ressource pour voir sa fiche.</p>
           ${activeRes.some((r) => r.sellable === false) ? html`<p class="xsmall faint mt">Ne se revend pas : ${activeRes.filter((r) => r.sellable === false).map((r) => r.name).join(', ')}.</p>` : ''}
           <div class="kicker-line mt-lg"><h2>Derniers changements</h2></div>
           ${d.prices.length ? html`<ul class="list">${join(d.prices.slice(0, 8), (h) => html`<li>
-              <div class="grow" style="min-width:0"><b>${h.resource}</b><div class="xsmall faint">${h.actor ? h.actor.display_name : 'Système'} · ${fmtRel(h.created_at)}</div></div>
+              ${resArt(h.icon)}<div class="grow" style="min-width:0"><b>${h.resource}</b><div class="xsmall faint">${h.actor ? h.actor.display_name : 'Système'} · ${fmtRel(h.created_at)}</div></div>
               <span class="tnum nowrap small"><span class="faint strike">${money(h.old_price)}</span> → <b class="${h.new_price > h.old_price ? 'amount-pos' : 'amount-neg'}">${money(h.new_price)}</b></span>
             </li>`)}</ul>`
           : html`<p class="small faint">Aucun prix n'a encore été changé.</p>`}
@@ -397,15 +519,90 @@ export async function render(ctx) {
           : emptyState({ icon: 'crate', title: 'Aucun mouvement', text: "Le premier butin d'expédition clôturée apparaîtra ici.", small: true })}</div>
       </section>
       <section class="card">
-        <div class="card-h"><h2>${icon('inbox')}Demandes logistiques</h2>${openReq.length ? html`<span class="badge warn">${openReq.length} en attente</span>` : ''}</div>
+        <div class="card-h"><h2>${icon('inbox')}Demandes à l'entrepôt</h2>${openReq.length ? html`<span class="badge warn">${openReq.length} en attente</span>` : ''}</div>
         <div class="card-b">${d.requests.length ? html`<ul class="list">${join(d.requests, (r) => requestRow(r, can))}</ul>`
-          : emptyState({ icon: 'inbox', text: 'Besoin de matériel ou de ressources ? Fais une demande à la logistique.', small: true,
+          : emptyState({ icon: 'inbox', text: "Besoin de matériel ou de ressources ? Fais une demande : l'intendance te répond ici.", small: true,
             action: html`<button class="btn btn-outline btn-sm" data-act="request">${icon('plus', 'ico-sm')}Faire une demande</button>` })}</div>
       </section>
     </div>`);
 
+  // Filtre de l'entrepôt : rien n'est redessiné, les ressources se cachent ou s'estompent
+  const root = ctx.root;
+  const applyView = () => {
+    const ok = matcher(view.q);
+    const searching = !!normText(view.q);
+    const counts = { all: 0 };
+    let shown = 0;
+    root.querySelectorAll('[data-shelf]').forEach((sh) => {
+      const cat = sh.dataset.shelf;
+      let hits = 0;
+      sh.querySelectorAll('[data-hay]').forEach((el) => {
+        const hit = ok(el.dataset.hay) && (!view.stocked || Number(el.dataset.qty) > 0);
+        if (hit) hits += 1;
+        const visible = hit && (view.cat === 'all' || view.cat === cat);
+        if (el.classList.contains('pcell')) el.classList.toggle('dim', !visible);
+        else el.hidden = !visible;
+      });
+      sh.querySelectorAll('tr[data-prow]').forEach((tr) => { tr.hidden = !tr.querySelector('[data-hay]:not(.dim)'); });
+      counts[cat] = hits;
+      counts.all += hits;
+      const visibleShelf = hits > 0 && (view.cat === 'all' || view.cat === cat);
+      sh.hidden = !visibleShelf;
+      sh.classList.toggle('force-open', searching || view.cat === cat);
+      const n = sh.querySelector('[data-shelf-n]');
+      if (n) n.textContent = num(hits);
+      if (visibleShelf) shown += hits;
+    });
+    root.querySelectorAll('[data-cat-n]').forEach((el) => { el.textContent = num(counts[el.dataset.catN] || 0); });
+    root.querySelectorAll('.store-cats [data-k]').forEach((b) => {
+      const on = b.dataset.k === view.cat;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', String(on));
+    });
+    root.querySelector('[data-store-none]').hidden = shown > 0;
+  };
+  applyView();
+
+  // « / » place le curseur dans la recherche
+  const onKey = (e) => {
+    if (!ctx.isCurrent()) { document.removeEventListener('keydown', onKey); return; }
+    if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]')) return;
+    if (e.target.closest && e.target.closest('input, textarea, select, [contenteditable]')) return;
+    e.preventDefault();
+    root.querySelector('[data-store-q]').focus();
+  };
+  document.addEventListener('keydown', onKey);
+  root.querySelector('[data-store-q]').addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && e.target.value) { e.target.value = ''; view.q = ''; applyView(); }
+  });
+
   const refresh = ctx.refresh;
-  bind(ctx.root, {
+  bind(root, {
+    'store-q': (el) => { view.q = el.value; applyView(); },
+    stocked: (el) => { view.stocked = el.checked; applyView(); },
+    cat: (el) => { view.cat = el.dataset.k; applyView(); },
+    'store-clear': () => {
+      view.q = '';
+      view.stocked = false;
+      view.cat = 'all';
+      root.querySelector('[data-store-q]').value = '';
+      root.querySelector('[data-change="stocked"]').checked = false;
+      applyView();
+    },
+    shelf: (el) => {
+      const sh = el.closest('[data-shelf]');
+      if (sh.classList.contains('force-open')) return;
+      const set = closedShelves();
+      const nowClosed = !sh.classList.contains('closed');
+      sh.classList.toggle('closed', nowClosed);
+      el.setAttribute('aria-expanded', String(!nowClosed));
+      if (nowClosed) set.add(sh.dataset.shelf); else set.delete(sh.dataset.shelf);
+      saveClosed(set);
+    },
+    res: (el) => {
+      const r = res.find((x) => x.id === el.dataset.id);
+      if (r) openResSheet(r, d, can, refresh, activeRes);
+    },
     sell: (el) => openSaleModal(activeRes, refresh, el.dataset.id),
     prices: () => openPricesModal(activeRes, refresh),
     'more-sales': (el) => { el.closest('.card-b').querySelectorAll('li[hidden]').forEach((li) => { li.hidden = false; }); el.parentElement.remove(); },

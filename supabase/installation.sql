@@ -36,11 +36,18 @@ insert into public.branches (id, name, gem, color, tagline, description, sort_or
    'Elle part sur les sites de fouilles et mène les expéditions.', 1),
   ('vestiges',    'Vestiges',    'Grenat',       '#d4506f', 'La mémoire de la section',
    'Elle retrace l''histoire et laisse une trace écrite de chaque découverte.', 2),
-  ('rayonnement', 'Rayonnement', 'Turquoise',    '#2fb5a0', 'La logistique',
-   'Elle gère le stock, les ventes, le matériel et l''approvisionnement.', 3),
+  ('rayonnement', 'Rayonnement', 'Turquoise',    '#2fb5a0', 'Recrutement et relations',
+   'Elle fait connaître l''archéologie et mène les recrutements. Elle est le lien avec les sections extérieures.', 3),
   ('exploration', 'Exploration', 'Cornaline',    '#df7a3a', 'Les éclaireurs',
    'Elle s''occupe des missions dangereuses et part en éclaireur.', 4)
 on conflict (id) do nothing;
+
+-- Rayonnement n'est pas la logistique : son texte est corrigé s'il n'a pas été réécrit depuis.
+update public.branches set tagline = 'Recrutement et relations'
+ where id = 'rayonnement' and tagline = 'La logistique';
+update public.branches
+   set description = 'Elle fait connaître l''archéologie et mène les recrutements. Elle est le lien avec les sections extérieures.'
+ where id = 'rayonnement' and description = 'Elle gère le stock, les ventes, le matériel et l''approvisionnement.';
 
 -- Profils des membres (un par compte)
 create table if not exists public.profiles (
@@ -69,6 +76,8 @@ update public.profiles set branches = array[branch] where branch is not null and
 
 -- Branches souhaitées à l'inscription (plusieurs possibles). branch_wish garde la première.
 alter table public.profiles add column if not exists branch_wishes text[] not null default '{}';
+-- Intendance : la Gérance donne à qui elle veut le droit de gérer l'entrepôt, les ventes et les prix.
+alter table public.profiles add column if not exists stock_manager boolean not null default false;
 update public.profiles set branch_wishes = array[branch_wish]
  where branch_wish is not null and branch_wishes = '{}';
 
@@ -126,30 +135,84 @@ begin
   end if;
 end $$;
 
-insert into public.resources (name, icon, price, sort_order) values
-  ('Chakra métal',   'chakra',  500, 1),
-  ('Minerai de fer', 'fer',      50, 2),
-  ('Titane',         'titane',  200, 3),
-  ('Pépite d''or',   'or',      300, 4),
-  ('Charbon',        'charbon',  20, 5),
-  ('Résine',         'resine',   40, 6),
-  ('Bois',           'bois',     15, 7)
+-- Rangement de l'entrepôt : chaque ressource a une catégorie (minerais, lingots, matériaux, plans, objets),
+-- et l'alerte de stock bas peut être coupée ressource par ressource.
+-- Sur une base déjà installée, les colonnes arrivent ici et les ressources existantes sont rangées une seule fois.
+do $$
+begin
+  if not exists (select 1 from information_schema.columns
+                 where table_schema = 'public' and table_name = 'resources' and column_name = 'category') then
+    alter table public.resources add column category text not null default 'objets'
+      check (category in ('minerais', 'lingots', 'materiaux', 'plans', 'objets'));
+    update public.resources set category = case
+      when lower(btrim(name)) like 'plan %' or icon like 'plan%' then 'plans'
+      when lower(btrim(name)) like 'lingot%' or icon like 'lingot-%' then 'lingots'
+      when icon in ('chakra', 'fer', 'titane', 'or', 'cuivre') then 'minerais'
+      when icon in ('charbon', 'resine', 'bois', 'peau') then 'materiaux'
+      else 'objets' end;
+  end if;
+  if not exists (select 1 from information_schema.columns
+                 where table_schema = 'public' and table_name = 'resources' and column_name = 'low_alert') then
+    alter table public.resources add column low_alert boolean not null default true;
+    -- Les plans et les objets ne déclenchent pas l'alerte de stock bas
+    update public.resources set low_alert = false where category in ('plans', 'objets');
+  end if;
+end $$;
+
+insert into public.resources (name, icon, price, sort_order, category) values
+  ('Chakra métal',   'chakra',  500, 1, 'minerais'),
+  ('Minerai de fer', 'fer',      50, 2, 'minerais'),
+  ('Titane',         'titane',  200, 3, 'minerais'),
+  ('Pépite d''or',   'or',      300, 4, 'minerais'),
+  ('Charbon',        'charbon',  20, 5, 'materiaux'),
+  ('Résine',         'resine',   40, 6, 'materiaux'),
+  ('Bois',           'bois',     15, 7, 'materiaux')
 on conflict (name) do nothing;
 
 -- Lingots, ajoutés après coup : une base déjà installée les reçoit aussi, à la suite des autres ressources.
-insert into public.resources (name, icon, price, sort_order)
-select v.name, v.icon, v.price, (select coalesce(max(sort_order), 0) from public.resources) + v.n
+insert into public.resources (name, icon, price, sort_order, category)
+select v.name, v.icon, v.price, (select coalesce(max(sort_order), 0) from public.resources) + v.n, 'lingots'
 from (values (1, 'Lingot de fer',    'lingot-fer',    150),
              (2, 'Lingot de titane', 'lingot-titane', 600),
              (3, 'Lingot d''or',     'lingot-or',     900)) as v(n, name, icon, price)
 where not exists (select 1 from public.resources r where lower(btrim(r.name)) = lower(v.name));
 
 -- Peau, Cuivre et Sac de voleur, ajoutés après coup de la même façon. Le sac ne se revend pas.
-insert into public.resources (name, icon, price, sellable, sort_order)
-select v.name, v.icon, v.price, v.sellable, (select coalesce(max(sort_order), 0) from public.resources) + v.n
-from (values (1, 'Peau',          'peau',   35, true),
-             (2, 'Cuivre',        'cuivre', 80, true),
-             (3, 'Sac de voleur', 'sac',     0, false)) as v(n, name, icon, price, sellable)
+insert into public.resources (name, icon, price, sellable, sort_order, category, low_alert)
+select v.name, v.icon, v.price, v.sellable, (select coalesce(max(sort_order), 0) from public.resources) + v.n,
+       v.category, v.category <> 'objets'
+from (values (1, 'Peau',          'peau',   35, true,  'materiaux'),
+             (2, 'Cuivre',        'cuivre', 80, true,  'minerais'),
+             (3, 'Sac de voleur', 'sac',     0, false, 'objets')) as v(n, name, icon, price, sellable, category)
+where not exists (select 1 from public.resources r where lower(btrim(r.name)) = lower(v.name));
+
+-- Plans, ajoutés après coup : les plans anciens, puis les plans de pièces du T2 au T4 (la boucle commence au T3).
+-- Les prix sont des exemples, la Gérance et Rayonnement les changent avec « Prix ». Pas d'alerte de stock bas.
+insert into public.resources (name, icon, price, sort_order, category, low_alert)
+select v.name, v.icon, v.price, (select coalesce(max(sort_order), 0) from public.resources) + v.n, 'plans', false
+from (values ( 1, 'Plan ancien T2',     'plan-ancien-t2',   600),
+             ( 2, 'Plan ancien T3',     'plan-ancien-t3',  1200),
+             ( 3, 'Plan ancien T4',     'plan-ancien-t4',  2500),
+             ( 4, 'Plan de botte T2',   'plan-botte-t2',    250),
+             ( 5, 'Plan de gant T2',    'plan-gant-t2',     250),
+             ( 6, 'Plan de haut T2',    'plan-haut-t2',     250),
+             ( 7, 'Plan de bas T2',     'plan-bas-t2',      250),
+             ( 8, 'Plan de bague T2',   'plan-bague-t2',    250),
+             ( 9, 'Plan de collier T2', 'plan-collier-t2',  250),
+             (10, 'Plan de botte T3',   'plan-botte-t3',    500),
+             (11, 'Plan de gant T3',    'plan-gant-t3',     500),
+             (12, 'Plan de haut T3',    'plan-haut-t3',     500),
+             (13, 'Plan de bas T3',     'plan-bas-t3',      500),
+             (14, 'Plan de bague T3',   'plan-bague-t3',    500),
+             (15, 'Plan de collier T3', 'plan-collier-t3',  500),
+             (16, 'Plan de boucle T3',  'plan-boucle-t3',   500),
+             (17, 'Plan de botte T4',   'plan-botte-t4',   1000),
+             (18, 'Plan de gant T4',    'plan-gant-t4',    1000),
+             (19, 'Plan de haut T4',    'plan-haut-t4',    1000),
+             (20, 'Plan de bas T4',     'plan-bas-t4',     1000),
+             (21, 'Plan de bague T4',   'plan-bague-t4',   1000),
+             (22, 'Plan de collier T4', 'plan-collier-t4', 1000),
+             (23, 'Plan de boucle T4',  'plan-boucle-t4',  1000)) as v(n, name, icon, price)
 where not exists (select 1 from public.resources r where lower(btrim(r.name)) = lower(v.name));
 
 -- Atlas : lieux d'expédition connus de la section (le lieu du jour est tiré au sort en jeu)
@@ -388,7 +451,7 @@ create table if not exists public.posts (
   updated_at timestamptz not null default now()
 );
 
--- Demandes logistiques (traitées par Rayonnement)
+-- Demandes à l'entrepôt (traitées par la Gérance et l'intendance)
 create table if not exists public.supply_requests (
   id           uuid primary key default gen_random_uuid(),
   title        text not null check (char_length(title) between 2 and 140),
@@ -465,6 +528,50 @@ create table if not exists public.planning (
 );
 create index if not exists planning_day_idx on public.planning(day);
 
+-- Carnet des relations de Rayonnement : les sections extérieures à l'archéologie et les échanges avec elles.
+create table if not exists public.section_relations (
+  id          uuid primary key default gen_random_uuid(),
+  name        text not null check (char_length(name) between 2 and 80),
+  contact     text not null default '' check (char_length(contact) <= 120),
+  status      text not null default 'neutre' check (status in ('alliee', 'cordiale', 'neutre', 'tendue')),
+  notes       text not null default '' check (char_length(notes) <= 3000),
+  created_by  uuid default auth.uid() references public.profiles(id) on delete set null,
+  updated_by  uuid references public.profiles(id) on delete set null,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+create unique index if not exists section_relations_name_idx on public.section_relations (lower(name));
+
+create table if not exists public.relation_events (
+  id          uuid primary key default gen_random_uuid(),
+  relation_id uuid not null references public.section_relations(id) on delete cascade,
+  kind        text not null default 'rencontre' check (kind in ('rencontre', 'accord', 'evenement', 'incident')),
+  happened_on date not null default current_date,
+  summary     text not null check (char_length(summary) between 2 and 1000),
+  author      uuid default auth.uid() references public.profiles(id) on delete set null,
+  created_at  timestamptz not null default now()
+);
+create index if not exists relation_events_rel_idx on public.relation_events (relation_id, happened_on desc);
+
+-- Casier : ce que chacun y ajoute à la main (objets gardés, activités hors expédition, notes).
+-- Ces ajouts ne comptent ni dans la paie ni dans les classements.
+create table if not exists public.locker_items (
+  id          uuid primary key default gen_random_uuid(),
+  user_id     uuid not null references public.profiles(id) on delete cascade,
+  kind        text not null default 'objet' check (kind in ('objet', 'activite', 'note')),
+  title       text not null check (char_length(title) between 2 and 120),
+  resource_id uuid references public.resources(id) on delete set null,
+  quantity    int check (quantity is null or quantity between 1 and 1000000),
+  minutes     int check (minutes is null or minutes between 1 and 100000),
+  happened_on date not null default current_date,
+  details     text not null default '' check (char_length(details) <= 2000),
+  is_private  boolean not null default false,
+  created_by  uuid default auth.uid() references public.profiles(id) on delete set null,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+create index if not exists locker_items_user_idx on public.locker_items (user_id, happened_on desc);
+
 -- Ancien vocabulaire : les notifications et le journal déjà enregistrés passent de « candidature » à « inscription ».
 update public.notifications
    set kind = 'inscription', title = replace(title, 'Nouvelle candidature : ', 'Nouvelle inscription : '),
@@ -522,9 +629,16 @@ language sql stable security definer set search_path = public as $$
     where id = auth.uid() and status = 'actif' and role = 'chef' and branch = p_branch), false);
 $$;
 
+-- Comparaison de noms sans majuscules ni accents (« Section medicale » = « Section médicale »)
+create or replace function public._fold(p text) returns text
+language sql immutable set search_path = public as $$
+  select translate(lower(btrim(coalesce(p, ''))), 'àáâäãåçèéêëìíîïñòóôöõùúûüýÿ', 'aaaaaaceeeeiiiinooooouuuuyy');
+$$;
+
 create or replace function public.can_manage_stock() returns boolean
 language sql stable security definer set search_path = public as $$
-  select coalesce(public.is_gerance() or 'rayonnement' = any(public.my_branches()), false);
+  select coalesce(public.is_gerance() or exists (
+    select 1 from public.profiles where id = auth.uid() and status = 'actif' and stock_manager), false);
 $$;
 
 create or replace function public.can_manage_expedition(p_id uuid) returns boolean
@@ -759,7 +873,7 @@ begin
     end if;
   end if;
   if tg_table_name = 'posts' then
-    if new.pinned and not (public.is_gerance() or (new.branch is not null and public.is_chef_of(new.branch))) then
+    if new.pinned and not (public.is_gerance() or public.is_chef_of(coalesce(new.branch, 'rayonnement'))) then
       new.pinned := false;
     end if;
   end if;
@@ -783,7 +897,7 @@ begin
     new.branch := old.branch;
     new.updated_at := now();
     if new.pinned is distinct from old.pinned
-       and not (public.is_gerance() or (new.branch is not null and public.is_chef_of(new.branch))) then
+       and not (public.is_gerance() or public.is_chef_of(coalesce(new.branch, 'rayonnement'))) then
       new.pinned := old.pinned;
     end if;
   elsif tg_table_name in ('locations', 'supply_requests') then
@@ -898,19 +1012,16 @@ drop trigger if exists price_after on public.resources;
 create trigger price_after after update of price on public.resources
   for each row execute function public._price_after();
 
--- Nouvelle demande logistique : prévient Rayonnement
+-- Nouvelle demande à l'entrepôt : prévient la Gérance et l'intendance
 create or replace function public._supply_after() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare v_ids uuid[];
 begin
-  v_ids := public._active_ids('rayonnement', new.requested_by);
-  if coalesce(array_length(v_ids, 1), 0) = 0 then
-    select coalesce(array_agg(id), '{}') into v_ids from public.profiles
-    where status = 'actif' and role = 'gerance' and id is distinct from new.requested_by;
-  end if;
-  perform public._notify_many(v_ids, 'logistique', 'Demande logistique : ' || new.title,
-                              left(new.details, 160), '#/branche/rayonnement');
-  perform public._log('logistique.demande', format('a fait une demande logistique : « %s »', new.title),
+  select coalesce(array_agg(id), '{}') into v_ids from public.profiles
+  where status = 'actif' and (role = 'gerance' or stock_manager) and id is distinct from new.requested_by;
+  perform public._notify_many(v_ids, 'logistique', 'Demande à l''entrepôt : ' || new.title,
+                              left(new.details, 160), '#/entrepot');
+  perform public._log('logistique.demande', format('a fait une demande à l''entrepôt : « %s »', new.title),
                       '#/entrepot');
   return null;
 end $$;
@@ -1063,8 +1174,11 @@ begin
 end $$;
 
 drop function if exists public.update_member(uuid, text, text, text, text);
+drop function if exists public.update_member(uuid, text, text, text, text, text[]);
+-- p_stock_manager : droit « Intendance » (gérer l'entrepôt). Absent : le droit ne change pas.
 create or replace function public.update_member(p_user uuid, p_branch text, p_role text, p_grade text,
-                                                p_status text, p_branches text[] default null)
+                                                p_status text, p_branches text[] default null,
+                                                p_stock_manager boolean default null)
 returns void language plpgsql security definer set search_path = public as $$
 declare
   me public.profiles := public._gerance();
@@ -1090,9 +1204,16 @@ begin
                     when p_branches is null then array_remove(t.branches, t.branch)
                     else p_branches end,
     role = p_role, grade = left(coalesce(p_grade, ''), 40), status = p_status,
+    stock_manager = coalesce(p_stock_manager, stock_manager),
     joined_at = case when p_status = 'actif' then coalesce(joined_at, now()) else joined_at end
   where id = p_user
   returning branches into v_new;
+  if p_stock_manager is not null and p_stock_manager is distinct from t.stock_manager then
+    perform public._notify(p_user, 'role',
+      case when p_stock_manager then 'Tu fais partie de l''intendance' else 'Tu ne fais plus partie de l''intendance' end,
+      case when p_stock_manager then 'Tu gères maintenant l''entrepôt : ventes, prix, mouvements et demandes.'
+           else 'La gestion de l''entrepôt revient à la Gérance et à l''intendance.' end, '#/entrepot');
+  end if;
   if p_role is distinct from t.role then
     perform public._notify(p_user, 'role', 'Ton rôle a changé',
       'Tu es maintenant ' || case p_role when 'gerance' then 'à la Gérance' when 'chef' then 'chef de branche'
@@ -1662,7 +1783,7 @@ declare
   r       public.resources;
   v_delta int;
 begin
-  if not public.can_manage_stock() then raise exception 'Seuls Rayonnement et la Gérance gèrent l''entrepôt.'; end if;
+  if not public.can_manage_stock() then raise exception 'Seules la Gérance et l''intendance gèrent l''entrepôt.'; end if;
   if p_kind not in ('depot', 'retrait', 'ajustement') then raise exception 'Type de mouvement inconnu.'; end if;
   if coalesce(p_delta, 0) = 0 then raise exception 'Indique une quantité.'; end if;
   select * into r from public.resources where id = p_resource for update;
@@ -1702,7 +1823,7 @@ declare
   v_reason text    := case when coalesce(p_discount, false) then left(btrim(coalesce(p_discount_reason, '')), 200) else '' end;
 begin
   if not public.can_manage_stock() then
-    raise exception 'Seuls Rayonnement et la Gérance peuvent enregistrer une vente.';
+    raise exception 'Seules la Gérance et l''intendance peuvent enregistrer une vente.';
   end if;
   if p_items is null or jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) = 0 then
     raise exception 'Ajoute au moins une ressource à vendre.';
@@ -1769,7 +1890,7 @@ begin
   return v_id;
 end $$;
 
--- Prix de vente : Rayonnement et la Gérance les changent en une fois. p_prices = [{ "id": ..., "price": ... }]
+-- Prix de vente : la Gérance et l'intendance les changent en une fois. p_prices = [{ "id": ..., "price": ... }]
 create or replace function public.set_prices(p_prices jsonb) returns int
 language plpgsql security definer set search_path = public as $$
 declare
@@ -1778,7 +1899,7 @@ declare
   v_list  text;
 begin
   if not public.can_manage_stock() then
-    raise exception 'Seuls Rayonnement et la Gérance peuvent changer les prix.';
+    raise exception 'Seules la Gérance et l''intendance peuvent changer les prix.';
   end if;
   if p_prices is null or jsonb_typeof(p_prices) <> 'array' then raise exception 'Liste de prix invalide.'; end if;
   if exists (select 1 from jsonb_to_recordset(p_prices) as x(id uuid, price bigint)
@@ -1825,29 +1946,37 @@ begin
   perform public._log('vente.annulee', format('a annulé la vente n°%s', s.num), '#/tresorerie');
 end $$;
 
--- Anciennes versions : avec la rareté, puis sans le réglage « se revend »
+-- Anciennes versions : avec la rareté, sans le réglage « se revend », puis sans la catégorie
 drop function if exists public.save_resource(uuid, text, text, text, int, text, text, int, boolean);
 drop function if exists public.save_resource(uuid, text, text, int, text, text, int, boolean);
+drop function if exists public.save_resource(uuid, text, text, int, text, text, int, boolean, boolean);
 create or replace function public.save_resource(p_id uuid, p_name text, p_icon text, p_price int,
                                                 p_unit text default 'unité', p_description text default '',
                                                 p_sort int default 0, p_active boolean default true,
-                                                p_sellable boolean default true)
+                                                p_sellable boolean default true, p_category text default null,
+                                                p_low_alert boolean default null)
 returns uuid language plpgsql security definer set search_path = public as $$
 declare
   me     public.profiles := public._gerance();
   old_r  public.resources;
   v_id   uuid;
   v_sell boolean := coalesce(p_sellable, true);
+  v_cat  text := nullif(btrim(coalesce(p_category, '')), '');
 begin
   if char_length(btrim(coalesce(p_name, ''))) < 2 then raise exception 'Nom de ressource trop court.'; end if;
   if coalesce(p_price, -1) < 0 then raise exception 'Prix invalide.'; end if;
+  if v_cat is not null and v_cat not in ('minerais', 'lingots', 'materiaux', 'plans', 'objets') then
+    raise exception 'Catégorie inconnue : choisis minerais, lingots, matériaux, plans ou objets.';
+  end if;
   -- Une ressource qui ne se revend pas n'a pas de prix
   if not v_sell then p_price := 0; end if;
   if p_id is null then
-    insert into public.resources (name, icon, price, sellable, unit, description, sort_order, active)
+    -- Sans réglage précis, les plans et les objets ne déclenchent pas l'alerte de stock bas
+    insert into public.resources (name, icon, price, sellable, unit, description, sort_order, active, category, low_alert)
     values (btrim(p_name), coalesce(nullif(p_icon, ''), 'generic'), p_price, v_sell,
             coalesce(nullif(btrim(p_unit), ''), 'unité'), coalesce(p_description, ''), coalesce(p_sort, 0),
-            coalesce(p_active, true))
+            coalesce(p_active, true), coalesce(v_cat, 'objets'),
+            coalesce(p_low_alert, coalesce(v_cat, 'objets') not in ('plans', 'objets')))
     returning id into v_id;
     perform public._log('ressource.ajoutee',
                         format('a ajouté la ressource %s (%s)', btrim(p_name),
@@ -1859,7 +1988,8 @@ begin
     update public.resources set
       name = btrim(p_name), icon = coalesce(nullif(p_icon, ''), icon), price = p_price, sellable = v_sell,
       unit = coalesce(nullif(btrim(p_unit), ''), unit), description = coalesce(p_description, ''),
-      sort_order = coalesce(p_sort, sort_order), active = coalesce(p_active, active)
+      sort_order = coalesce(p_sort, sort_order), active = coalesce(p_active, active),
+      category = coalesce(v_cat, category), low_alert = coalesce(p_low_alert, low_alert)
     where id = p_id returning id into v_id;
     if old_r.sellable and not v_sell then
       perform public._log('ressource.prix', format('a retiré %s des ventes : elle ne se revend plus', btrim(p_name)),
@@ -1898,13 +2028,13 @@ declare
   me public.profiles := public._me();
   r  public.supply_requests;
 begin
-  if not public.can_manage_stock() then raise exception 'Réservé à Rayonnement et à la Gérance.'; end if;
+  if not public.can_manage_stock() then raise exception 'Réservé à la Gérance et à l''intendance.'; end if;
   select * into r from public.supply_requests where id = p_id for update;
   if r.id is null then raise exception 'Demande introuvable.'; end if;
   if p_status not in ('ouverte', 'en_cours', 'livree', 'refusee') then raise exception 'Statut inconnu.'; end if;
   if p_status = 'livree' and coalesce(p_withdraw, false) and r.status <> 'livree'
      and r.resource_id is not null and r.quantity is not null then
-    perform public.stock_move(r.resource_id, r.quantity, 'retrait', 'Demande logistique : ' || r.title);
+    perform public.stock_move(r.resource_id, r.quantity, 'retrait', 'Demande à l''entrepôt : ' || r.title);
   end if;
   update public.supply_requests
      set status = p_status, response = left(coalesce(p_response, response), 1000), handled_by = me.id
@@ -2247,6 +2377,206 @@ begin
   return v_off;
 end $$;
 
+-- ═════════════════════════════ ACTIONS : RAYONNEMENT ══════════════════════
+-- Carnet des relations avec les sections extérieures : écrit par les membres de Rayonnement et la Gérance.
+
+create or replace function public.save_relation(p_id uuid, p_name text, p_contact text default '',
+                                                p_status text default 'neutre', p_notes text default '')
+returns uuid language plpgsql security definer set search_path = public as $$
+declare
+  me     public.profiles := public._me();
+  old    public.section_relations;
+  v_id   uuid;
+  v_name text := btrim(coalesce(p_name, ''));
+  v_stat text := coalesce(nullif(p_status, ''), 'neutre');
+begin
+  if not (public.is_active() and public.in_branch('rayonnement')) then
+    raise exception 'Réservé aux membres de Rayonnement et à la Gérance.';
+  end if;
+  if char_length(v_name) < 2 then raise exception 'Donne le nom de la section.'; end if;
+  if char_length(v_name) > 80 then raise exception 'Nom trop long (80 caractères au plus).'; end if;
+  if v_stat not in ('alliee', 'cordiale', 'neutre', 'tendue') then raise exception 'Relation inconnue.'; end if;
+  if exists (select 1 from public.section_relations
+             where public._fold(name) = public._fold(v_name) and id is distinct from p_id) then
+    raise exception 'La section « % » est déjà dans le carnet.',
+      (select name from public.section_relations where public._fold(name) = public._fold(v_name) limit 1);
+  end if;
+  if p_id is null then
+    insert into public.section_relations (name, contact, status, notes, created_by, updated_by)
+    values (v_name, left(btrim(coalesce(p_contact, '')), 120), v_stat, left(coalesce(p_notes, ''), 3000), me.id, me.id)
+    returning id into v_id;
+    perform public._log('relation.ajout', format('a ajouté la section %s au carnet des relations', v_name),
+                        '#/branche/rayonnement', 'section', 'rayonnement');
+  else
+    select * into old from public.section_relations where id = p_id for update;
+    if old.id is null then raise exception 'Section introuvable.'; end if;
+    update public.section_relations
+       set name = v_name, contact = left(btrim(coalesce(p_contact, '')), 120), status = v_stat,
+           notes = left(coalesce(p_notes, ''), 3000), updated_by = me.id, updated_at = now()
+     where id = p_id;
+    v_id := p_id;
+    if old.status <> v_stat then
+      perform public._log('relation.statut',
+        format('a noté la relation avec %s comme %s', v_name,
+               case v_stat when 'alliee' then 'alliée' when 'cordiale' then 'en bons termes'
+                           when 'tendue' then 'tendue' else 'neutre' end),
+        '#/branche/rayonnement', 'section', 'rayonnement');
+    end if;
+  end if;
+  return v_id;
+end $$;
+
+create or replace function public.delete_relation(p_id uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare
+  me public.profiles := public._me();
+  r  public.section_relations;
+begin
+  select * into r from public.section_relations where id = p_id;
+  if r.id is null then raise exception 'Section introuvable.'; end if;
+  if not (public.is_active() and (r.created_by = me.id or public.is_chef_of('rayonnement'))) then
+    raise exception 'Seuls la personne qui l''a ajoutée, le chef de Rayonnement et la Gérance peuvent la retirer.';
+  end if;
+  delete from public.section_relations where id = p_id;
+  perform public._log('relation.retrait', format('a retiré la section %s du carnet des relations', r.name),
+                      '#/branche/rayonnement', 'section', 'rayonnement');
+end $$;
+
+-- Un échange avec une section : rencontre, accord, événement commun ou incident.
+create or replace function public.save_relation_event(p_id uuid, p_relation uuid, p_kind text, p_date date,
+                                                      p_summary text)
+returns uuid language plpgsql security definer set search_path = public as $$
+declare
+  me     public.profiles := public._me();
+  ev     public.relation_events;
+  v_id   uuid;
+  v_text text := btrim(coalesce(p_summary, ''));
+  v_kind text := coalesce(nullif(p_kind, ''), 'rencontre');
+  v_date date := coalesce(p_date, current_date);
+begin
+  if not (public.is_active() and public.in_branch('rayonnement')) then
+    raise exception 'Réservé aux membres de Rayonnement et à la Gérance.';
+  end if;
+  if v_kind not in ('rencontre', 'accord', 'evenement', 'incident') then raise exception 'Type d''échange inconnu.'; end if;
+  if char_length(v_text) < 2 then raise exception 'Raconte l''échange en quelques mots.'; end if;
+  if char_length(v_text) > 1000 then raise exception 'Texte trop long (1 000 caractères au plus).'; end if;
+  if v_date > current_date + 1 then
+    raise exception 'Note un échange qui a déjà eu lieu. Pour un rendez-vous à venir, passe par le planning.';
+  end if;
+  if p_id is null then
+    if not exists (select 1 from public.section_relations where id = p_relation) then
+      raise exception 'Section introuvable.';
+    end if;
+    insert into public.relation_events (relation_id, kind, happened_on, summary, author)
+    values (p_relation, v_kind, v_date, v_text, me.id)
+    returning id into v_id;
+  else
+    select * into ev from public.relation_events where id = p_id for update;
+    if ev.id is null then raise exception 'Échange introuvable.'; end if;
+    if not (ev.author = me.id or public.is_chef_of('rayonnement')) then
+      raise exception 'Seuls son auteur, le chef de Rayonnement et la Gérance peuvent modifier cet échange.';
+    end if;
+    update public.relation_events set kind = v_kind, happened_on = v_date, summary = v_text where id = p_id;
+    v_id := p_id;
+  end if;
+  return v_id;
+end $$;
+
+create or replace function public.delete_relation_event(p_id uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare
+  me public.profiles := public._me();
+  ev public.relation_events;
+begin
+  select * into ev from public.relation_events where id = p_id;
+  if ev.id is null then raise exception 'Échange introuvable.'; end if;
+  if not (public.is_active() and (ev.author = me.id or public.is_chef_of('rayonnement'))) then
+    raise exception 'Seuls son auteur, le chef de Rayonnement et la Gérance peuvent supprimer cet échange.';
+  end if;
+  delete from public.relation_events where id = p_id;
+end $$;
+
+-- ═════════════════════════════ ACTIONS : CASIER ═══════════════════════════
+-- Ajouts à la main : chacun dans son casier, la Gérance dans celui de n'importe qui.
+-- Ils ne touchent ni l'entrepôt ni la paie.
+
+create or replace function public.save_locker_item(
+  p_id uuid, p_user uuid, p_kind text, p_title text, p_resource uuid default null, p_quantity int default null,
+  p_minutes int default null, p_date date default null, p_details text default '', p_private boolean default false)
+returns uuid language plpgsql security definer set search_path = public as $$
+declare
+  me      public.profiles := public._me();
+  old     public.locker_items;
+  v_user  uuid;
+  v_id    uuid;
+  v_title text := btrim(coalesce(p_title, ''));
+  v_kind  text := coalesce(nullif(p_kind, ''), 'objet');
+  v_res   uuid := case when coalesce(nullif(p_kind, ''), 'objet') = 'objet' then p_resource end;
+  v_qty   int  := case when coalesce(nullif(p_kind, ''), 'objet') = 'objet' then coalesce(p_quantity, 1) end;
+  v_min   int  := case when p_kind = 'activite' then p_minutes end;
+begin
+  if not public.is_active() then raise exception 'Ton compte n''est pas actif.'; end if;
+  if p_id is not null then
+    select * into old from public.locker_items where id = p_id for update;
+    if old.id is null then raise exception 'Élément introuvable.'; end if;
+    if old.created_by is distinct from me.id and me.role <> 'gerance' then
+      raise exception 'Seuls son auteur et la Gérance peuvent modifier cet élément.';
+    end if;
+    v_user := old.user_id;
+  else
+    v_user := coalesce(p_user, me.id);
+    if v_user <> me.id and me.role <> 'gerance' then
+      raise exception 'Seule la Gérance peut ajouter quelque chose dans le casier d''un autre membre.';
+    end if;
+    if not exists (select 1 from public.profiles where id = v_user and status in ('actif', 'ancien', 'suspendu')) then
+      raise exception 'Membre introuvable.';
+    end if;
+  end if;
+  if v_kind not in ('objet', 'activite', 'note') then raise exception 'Type inconnu.'; end if;
+  if char_length(v_title) < 2 then raise exception 'Donne un titre.'; end if;
+  if char_length(v_title) > 120 then raise exception 'Titre trop long (120 caractères au plus).'; end if;
+  if v_res is not null and not exists (select 1 from public.resources where id = v_res) then
+    raise exception 'Ressource introuvable.';
+  end if;
+  if v_qty is not null and (v_qty < 1 or v_qty > 1000000) then raise exception 'Quantité invalide.'; end if;
+  if v_min is not null and (v_min < 1 or v_min > 100000) then raise exception 'Durée invalide.'; end if;
+  if p_date is not null and p_date > current_date + 1 then raise exception 'La date ne peut pas être dans le futur.'; end if;
+  if char_length(coalesce(p_details, '')) > 2000 then raise exception 'Détails trop longs (2 000 caractères au plus).'; end if;
+  if p_id is null then
+    insert into public.locker_items (user_id, kind, title, resource_id, quantity, minutes, happened_on, details,
+                                     is_private, created_by)
+    values (v_user, v_kind, v_title, v_res, v_qty, v_min, coalesce(p_date, current_date), coalesce(p_details, ''),
+            coalesce(p_private, false), me.id)
+    returning id into v_id;
+    if v_user <> me.id then
+      perform public._notify(v_user, 'casier', 'Ajout dans ton casier : ' || v_title,
+                             'Ajouté par ' || me.display_name || '.', '#/casier');
+    end if;
+  else
+    update public.locker_items
+       set kind = v_kind, title = v_title, resource_id = v_res, quantity = v_qty, minutes = v_min,
+           happened_on = coalesce(p_date, happened_on), details = coalesce(p_details, ''),
+           is_private = coalesce(p_private, is_private), updated_at = now()
+     where id = p_id;
+    v_id := p_id;
+  end if;
+  return v_id;
+end $$;
+
+create or replace function public.delete_locker_item(p_id uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare
+  me public.profiles := public._me();
+  it public.locker_items;
+begin
+  select * into it from public.locker_items where id = p_id;
+  if it.id is null then raise exception 'Élément introuvable.'; end if;
+  if not public.is_active() or (it.created_by is distinct from me.id and me.role <> 'gerance') then
+    raise exception 'Seuls son auteur et la Gérance peuvent retirer cet élément.';
+  end if;
+  delete from public.locker_items where id = p_id;
+end $$;
+
 -- ═════════════════════════════ LECTURES (pages du site) ═══════════════════
 
 create or replace function public._expedition_card(e public.expeditions, p_viewer uuid) returns jsonb
@@ -2293,7 +2623,7 @@ begin
     'unread', (select count(*) from public.notifications where user_id = p.id and read_at is null),
     'pending', case when p.role = 'gerance' and p.status = 'actif'
                     then (select count(*) from public.profiles where status = 'en_attente') else 0 end,
-    'can_manage_stock', p.status = 'actif' and (p.role = 'gerance' or 'rayonnement' = any(p.branches)),
+    'can_manage_stock', p.status = 'actif' and (p.role = 'gerance' or p.stock_manager),
     'to_close', case when p.status = 'actif' then
                   (select count(*) from public.expeditions e where e.status = 'terminee'
                      and (p.role = 'gerance' or e.created_by = p.id
@@ -2330,7 +2660,8 @@ begin
     'reserve', s.treasury_reserve,
     'stock_value', (select coalesce(sum(quantity::bigint * price), 0) from public.resources where active),
     'stock', coalesce((select jsonb_agg(jsonb_build_object('id', id, 'name', name, 'icon', icon,
-                                                           'quantity', quantity, 'price', price, 'sellable', sellable)
+                                                           'quantity', quantity, 'price', price, 'sellable', sellable,
+                                                           'category', category, 'low_alert', low_alert)
                                         order by sort_order, name)
                        from public.resources where active), '[]'::jsonb),
     'month_sales', (select coalesce(sum(amount), 0) from public.treasury
@@ -2356,7 +2687,9 @@ begin
                                 order by x.created_at desc, x.id desc limit 14) a), '[]'::jsonb),
     'announcements', coalesce((select jsonb_agg(jsonb_build_object('id', po.id, 'title', po.title, 'body', po.body,
                                                                    'pinned', po.pinned, 'created_at', po.created_at,
-                                                                   'author', public._mini(po.author))
+                                                                   'author', public._mini(po.author),
+                                                                   'can_edit', me.status = 'actif'
+                                                                     and (me.role = 'gerance' or coalesce(po.author = me.id, false)))
                                                 order by po.pinned desc, po.created_at desc)
                                from (select * from public.posts where branch is null
                                      order by pinned desc, created_at desc limit 4) po), '[]'::jsonb),
@@ -2373,7 +2706,9 @@ begin
       'unread', (select count(*) from public.notifications where user_id = me.id and read_at is null)
     ),
     'pending', case when me.role = 'gerance' then (select count(*) from public.profiles where status = 'en_attente') end,
-    'can_post', me.role = 'gerance'
+    -- annonces à toute la section : la Gérance et Rayonnement (la mise en avant de l'archéologie)
+    'can_post', me.status = 'actif' and (me.role = 'gerance' or 'rayonnement' = any(me.branches)),
+    'can_pin', me.status = 'actif' and (me.role = 'gerance' or (me.role = 'chef' and me.branch = 'rayonnement'))
   );
 end $$;
 
@@ -2476,7 +2811,8 @@ begin
                       and not exists (select 1 from public.expedition_participants x
                                       where x.expedition_id = p_id and x.user_id = p.id)), '[]'::jsonb) end,
     'resources', coalesce((select jsonb_agg(jsonb_build_object('id', r.id, 'name', r.name, 'icon', r.icon,
-                                                               'price', r.price, 'sellable', r.sellable)
+                                                               'price', r.price, 'sellable', r.sellable,
+                                                               'category', r.category)
                                             order by r.sort_order, r.name)
                            from public.resources r where r.active), '[]'::jsonb),
     'locations', case when v_manage then coalesce((select jsonb_agg(jsonb_build_object('id', l.id, 'name', l.name)
@@ -2563,6 +2899,17 @@ begin
                             where l.expedition_id = p.id), '[]'::jsonb))
         order by coalesce(p.ended_at, p.started_at, p.scheduled_at, p.created_at) desc)
         from parts p), '[]'::jsonb),
+      'can_add', me.status = 'actif' and (t.id = me.id or me.role = 'gerance'),
+      'items', coalesce((select jsonb_agg(jsonb_build_object(
+                           'id', li.id, 'kind', li.kind, 'title', li.title, 'quantity', li.quantity,
+                           'minutes', li.minutes, 'happened_on', li.happened_on, 'details', li.details,
+                           'is_private', li.is_private, 'resource_id', li.resource_id, 'resource', r.name, 'icon', r.icon,
+                           'created_at', li.created_at, 'updated_at', li.updated_at,
+                           'author', case when li.created_by is distinct from li.user_id then public._mini(li.created_by) end,
+                           'can_edit', me.status = 'actif' and (coalesce(li.created_by = me.id, false) or me.role = 'gerance'))
+                         order by li.happened_on desc, li.created_at desc)
+                         from public.locker_items li left join public.resources r on r.id = li.resource_id
+                         where li.user_id = t.id and (not li.is_private or v_full)), '[]'::jsonb),
       'payslips', case when v_full then coalesce((
           select jsonb_agg(jsonb_build_object('id', pl.id, 'payroll_num', pr.num, 'label', pr.label,
                                               'date', pr.created_at, 'amount', pl.amount, 'computed', pl.computed,
@@ -2703,37 +3050,53 @@ begin
                                      and not exists (select 1 from public.chronicles c where c.expedition_id = x.id)
                                    order by x.closed_at desc limit 15) e), '[]'::jsonb))
       when 'rayonnement' then jsonb_build_object(
-        'requests', coalesce((select jsonb_agg(jsonb_build_object('id', q.id, 'title', q.title, 'details', q.details,
-                                                                  'quantity', q.quantity, 'status', q.status,
-                                                                  'created_at', q.created_at, 'resource', r.name,
-                                                                  'icon', r.icon, 'resource_id', q.resource_id,
-                                                                  'requester', public._mini(q.requested_by))
-                                               order by q.created_at)
-                              from public.supply_requests q left join public.resources r on r.id = q.resource_id
-                              where q.status in ('ouverte', 'en_cours')), '[]'::jsonb),
-        'low_stock', coalesce((select jsonb_agg(jsonb_build_object('id', r.id, 'name', r.name, 'icon', r.icon,
-                                                                   'quantity', r.quantity)
-                                                order by r.quantity, r.name)
-                               from public.resources r where r.active and r.quantity <= s.stock_alert), '[]'::jsonb),
-        'alert', s.stock_alert,
-        'movements', coalesce((select jsonb_agg(jsonb_build_object('id', m.id, 'delta', m.delta, 'kind', m.kind,
-                                                                   'created_at', m.created_at, 'resource', r.name,
-                                                                   'icon', r.icon, 'actor', public._mini(m.created_by))
-                                                order by m.created_at desc, m.id desc)
-                               from (select * from public.stock_movements order by created_at desc, id desc limit 12) m
-                               join public.resources r on r.id = m.resource_id), '[]'::jsonb),
-        'sales', coalesce((select jsonb_agg(jsonb_build_object('id', sa.id, 'num', sa.num, 'total', sa.total,
-                                                               'buyer', sa.buyer, 'created_at', sa.created_at,
-                                                               'cancelled_at', sa.cancelled_at, 'from_stock', sa.from_stock,
-                                                               'discount_pct', sa.discount_pct, 'discount_reason', sa.discount_reason,
-                                                               'items', coalesce((select jsonb_agg(jsonb_build_object(
-                                                                          'name', r.name, 'icon', r.icon, 'quantity', si.quantity)
-                                                                          order by si.id)
-                                                                        from public.sale_items si
-                                                                        join public.resources r on r.id = si.resource_id
-                                                                        where si.sale_id = sa.id), '[]'::jsonb))
-                                            order by sa.created_at desc)
-                           from (select * from public.sales order by created_at desc limit 6) sa), '[]'::jsonb))
+        -- Mise en avant : les annonces publiées pour toute la section
+        'announcements', coalesce((select jsonb_agg(jsonb_build_object('id', po.id, 'title', po.title, 'body', po.body,
+                                                                       'pinned', po.pinned, 'created_at', po.created_at,
+                                                                       'author', public._mini(po.author))
+                                                    order by po.created_at desc)
+                                   from (select * from public.posts where branch is null
+                                         order by created_at desc limit 5) po), '[]'::jsonb),
+        -- Recrutement : inscriptions en attente (la Gérance les valide) et arrivées récentes
+        'pending', coalesce((select jsonb_agg(public._mini(p.id) || jsonb_build_object(
+                                                'wishes', p.branch_wishes, 'created_at', p.created_at)
+                                              order by p.created_at)
+                             from public.profiles p where p.status = 'en_attente'), '[]'::jsonb),
+        'arrivals', coalesce((select jsonb_agg(public._mini(p.id) || jsonb_build_object('joined_at', p.joined_at)
+                                               order by p.joined_at desc)
+                              from (select * from public.profiles x
+                                    where x.status = 'actif' and x.joined_at > now() - interval '60 days'
+                                    order by x.joined_at desc limit 12) p), '[]'::jsonb),
+        'recruit', jsonb_build_object(
+          'active', (select count(*) from public.profiles where status = 'actif'),
+          'arrivals_30', (select count(*) from public.profiles where status = 'actif' and joined_at > now() - interval '30 days'),
+          'arrivals_90', (select count(*) from public.profiles where status = 'actif' and joined_at > now() - interval '90 days'),
+          'pending', (select count(*) from public.profiles where status = 'en_attente'),
+          'former', (select count(*) from public.profiles where status = 'ancien'),
+          'by_branch', (select jsonb_object_agg(b2.id, (select count(*) from public.profiles p
+                                                        where p.status = 'actif' and b2.id = any(p.branches)))
+                        from public.branches b2)),
+        -- Relations avec les sections extérieures à l'archéologie
+        'can_delete_any', public.is_chef_of('rayonnement'),
+        'relations', coalesce((select jsonb_agg(jsonb_build_object(
+                                 'id', r.id, 'name', r.name, 'contact', r.contact, 'status', r.status, 'notes', r.notes,
+                                 'created_at', r.created_at, 'updated_at', r.updated_at,
+                                 'updated_by', public._mini(r.updated_by),
+                                 'last_contact', (select max(ev.happened_on) from public.relation_events ev
+                                                  where ev.relation_id = r.id),
+                                 'count', (select count(*) from public.relation_events ev where ev.relation_id = r.id),
+                                 'can_delete', coalesce(r.created_by = me.id, false) or public.is_chef_of('rayonnement'),
+                                 'events', coalesce((select jsonb_agg(jsonb_build_object(
+                                                       'id', ev.id, 'kind', ev.kind, 'happened_on', ev.happened_on,
+                                                       'summary', ev.summary, 'author', public._mini(ev.author),
+                                                       'can_edit', coalesce(ev.author = me.id, false)
+                                                                   or public.is_chef_of('rayonnement'))
+                                                     order by ev.happened_on desc, ev.created_at desc)
+                                                     from (select * from public.relation_events x where x.relation_id = r.id
+                                                           order by x.happened_on desc, x.created_at desc limit 30) ev),
+                                                    '[]'::jsonb))
+                                 order by lower(r.name))
+                               from public.section_relations r), '[]'::jsonb))
       when 'exploration' then jsonb_build_object(
         'reports', coalesce((select jsonb_agg(jsonb_build_object('id', sr.id, 'title', sr.title, 'body', sr.body,
                                                                  'danger', sr.danger, 'created_at', sr.created_at,
@@ -2782,6 +3145,7 @@ begin
     'movements', coalesce((
       select jsonb_agg(jsonb_build_object('id', m.id, 'delta', m.delta, 'kind', m.kind, 'note', m.note,
                                           'created_at', m.created_at, 'resource', r.name, 'icon', r.icon,
+                                          'resource_id', m.resource_id,
                                           'actor', public._mini(m.created_by), 'expedition_id', m.expedition_id,
                                           'expedition_num', e.num, 'sale_num', sa.num)
                        order by m.created_at desc, m.id desc)
@@ -2896,7 +3260,7 @@ begin
       from public.payrolls p), '[]'::jsonb),
     'resources', coalesce((select jsonb_agg(jsonb_build_object('id', r.id, 'name', r.name, 'icon', r.icon,
                                                                'price', r.price, 'quantity', r.quantity,
-                                                               'sellable', r.sellable)
+                                                               'sellable', r.sellable, 'category', r.category)
                                             order by r.sort_order, r.name)
                            from public.resources r where r.active), '[]'::jsonb)
   );
@@ -3106,7 +3470,7 @@ begin
                            date_trunc('week', now() at time zone v_tz), interval '1 week') as w(wk)), '[]'::jsonb),
     'resources', coalesce((
       select jsonb_agg(jsonb_build_object('id', r.id, 'name', r.name, 'icon', r.icon, 'price', r.price,
-               'sellable', r.sellable, 'quantity', r.quantity,
+               'sellable', r.sellable, 'quantity', r.quantity, 'category', r.category,
                'looted', (select coalesce(sum(l.quantity), 0) from public.expedition_loot l
                           join public.expeditions e on e.id = l.expedition_id
                           where l.resource_id = r.id and e.status = 'cloturee'),
@@ -3200,7 +3564,7 @@ declare
                          'expedition_participants','participation_reviews','expedition_loot','riddles','sales',
                          'sale_items','stock_movements','treasury','payroll_lines','chronicles','scout_reports',
                          'posts','supply_requests','notifications','activity_log','heartbeat','price_history',
-                         'planning'];
+                         'planning','section_relations','relation_events','locker_items'];
 begin
   foreach t in array tables loop
     execute format('alter table public.%I enable row level security', t);
@@ -3278,7 +3642,8 @@ create policy "suppression" on public.scout_reports for delete to authenticated
 create policy "lecture" on public.posts for select to authenticated
   using ((branch is null and public.is_active()) or public.in_branch(branch));
 create policy "ajout" on public.posts for insert to authenticated
-  with check ((branch is null and public.is_gerance()) or (branch is not null and public.in_branch(branch)));
+  with check ((branch is null and (public.is_gerance() or public.in_branch('rayonnement')))
+              or (branch is not null and public.in_branch(branch)));
 create policy "modification" on public.posts for update to authenticated
   using ((author = auth.uid() and public.is_active()) or (branch is null and public.is_gerance())
          or (branch is not null and public.is_chef_of(branch)))
@@ -3292,7 +3657,16 @@ create policy "suppression" on public.posts for delete to authenticated
 create policy "lecture" on public.planning for select to authenticated
   using (public.is_active() and (not branch_only or branch is null or public.in_branch(branch)));
 
--- Demandes logistiques
+-- Carnet des relations : réservé à Rayonnement et à la Gérance. Les écritures passent par save_relation & co.
+create policy "lecture" on public.section_relations for select to authenticated using (public.in_branch('rayonnement'));
+create policy "lecture" on public.relation_events for select to authenticated using (public.in_branch('rayonnement'));
+
+-- Ajouts du casier : lus par les membres actifs, sauf ceux marqués privés (le membre et la Gérance seulement).
+-- Les écritures passent par save_locker_item et delete_locker_item.
+create policy "lecture" on public.locker_items for select to authenticated
+  using (public.is_active() and (not is_private or user_id = auth.uid() or public.is_gerance()));
+
+-- Demandes à l'entrepôt
 create policy "lecture" on public.supply_requests for select to authenticated using (public.is_active());
 create policy "ajout" on public.supply_requests for insert to authenticated with check (public.is_active());
 create policy "suppression" on public.supply_requests for delete to authenticated

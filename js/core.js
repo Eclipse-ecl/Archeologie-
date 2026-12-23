@@ -78,6 +78,8 @@ export const money = (n) => `${num(n)} ${currency()}`;
 export const signed = (n) => (Number(n) > 0 ? '+' : Number(n) < 0 ? '−' : '') + num(Math.abs(Number(n || 0)));
 export const pct = (n) => `${num(n)} %`;
 export const plural = (n, one, many) => `${num(n)} ${Math.abs(Number(n)) > 1 ? many : one}`;
+// « de Ren », « d'Aoi » : élision devant une voyelle
+export const deN = (name) => (/^[aeiouyàâäéèêëîïôöùûü]/i.test(String(name || '').trim()) ? `d'${name}` : `de ${name}`);
 
 export function fmtDate(d, opts = {}) {
   if (!d) return '';

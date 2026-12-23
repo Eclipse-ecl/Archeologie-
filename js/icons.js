@@ -132,6 +132,15 @@ export function defsSprite() {
     <linearGradient id="ra-pe" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e6b47c"/><stop offset=".55" stop-color="#b37440"/><stop offset="1" stop-color="#6f4122"/></linearGradient>
     <linearGradient id="ra-cu" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffd2ad"/><stop offset=".45" stop-color="#e2864b"/><stop offset="1" stop-color="#8a3a17"/></linearGradient>
     <linearGradient id="ra-sac" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e6cb98"/><stop offset=".55" stop-color="#b48a55"/><stop offset="1" stop-color="#76532f"/></linearGradient>
+    <linearGradient id="ra-bp" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4a80bd"/><stop offset=".55" stop-color="#2b5189"/><stop offset="1" stop-color="#1b3561"/></linearGradient>
+    <linearGradient id="ra-bp2" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#2a5288"/><stop offset=".4" stop-color="#7aa8dc"/><stop offset="1" stop-color="#1d3a66"/></linearGradient>
+    <linearGradient id="ra-pa" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f4e4bd"/><stop offset=".6" stop-color="#dcbc82"/><stop offset="1" stop-color="#b78d4e"/></linearGradient>
+    <linearGradient id="ra-pa2" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#a9803f"/><stop offset=".4" stop-color="#ecd29c"/><stop offset="1" stop-color="#8f6630"/></linearGradient>
+    <linearGradient id="ra-t1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#d8d3cd"/><stop offset="1" stop-color="#6f6a65"/></linearGradient>
+    <linearGradient id="ra-t2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f8c99a"/><stop offset=".5" stop-color="#c47f45"/><stop offset="1" stop-color="#7d4318"/></linearGradient>
+    <linearGradient id="ra-t3" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".5" stop-color="#c6d2dd"/><stop offset="1" stop-color="#7f93a7"/></linearGradient>
+    <linearGradient id="ra-t4" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff2bd"/><stop offset=".5" stop-color="#ebc157"/><stop offset="1" stop-color="#a8741c"/></linearGradient>
+    <linearGradient id="ra-t5" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e0d4ff"/><stop offset=".5" stop-color="#8f72f2"/><stop offset="1" stop-color="#4b3fd6"/></linearGradient>
     <linearGradient id="ra-ge" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a77a48"/><stop offset="1" stop-color="#6b4a2b"/></linearGradient>
     <linearGradient id="ch-wood" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8a5a33"/><stop offset="1" stop-color="#4e301b"/></linearGradient>
     <linearGradient id="ch-wood2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9c6a3e"/><stop offset="1" stop-color="#5d3920"/></linearGradient>
@@ -244,14 +253,69 @@ const RES = {
     <path d="M9 13l30 25M39 13 9 38" stroke="#4a321d" stroke-width="1.2" opacity=".5"/>
     <rect x="9" y="13" width="30" height="25" rx="2.5" fill="none" stroke="#c79a62" stroke-width="1.2"/>`,
 };
+// ───────────────────────── Plans ─────────────────────────
+// Clé d'icône : plan-<pièce>-t<tier> (ex. plan-botte-t3). Le dessin de la pièce est tracé sur un plan
+// roulé (papier bleu, parchemin pour le plan ancien) et le sceau de couleur porte le tier.
+const PLAN_GLYPH = {
+  botte: '<path d="M8.5 3.5h6v9l5 2.3c1.2.55 1.8 1.5 1.8 2.8v2.4H6.3v-4.8l2.2-2.7z"/><path d="M8.5 6.6h6M6.3 17.9h15"/><path d="M12.4 8.9l2.1.5M12.4 10.9l2.1.5" opacity=".7"/>',
+  gant: '<path d="M7.6 21v-6.4l-2.9-3.1a1.15 1.15 0 0 1 1.7-1.6l1.7 1.7V5.2a.95.95 0 0 1 1.9 0v5.3V4a.95.95 0 0 1 1.9 0v6.5V4.8a.95.95 0 0 1 1.9 0v5.9V6.6a.95.95 0 0 1 1.9 0v8.2c0 2.1-.9 3.7-2.2 4.7V21z"/><path d="M7.6 18.4h5.9"/>',
+  haut: '<path d="M8.5 3.5 4.5 5.4 2.8 11.2l3.1 1.1.9-3.2v11.4h10.4V9.1l.9 3.2 3.1-1.1-1.7-5.8-4-1.9c-.6 1.5-1.9 2.5-3.5 2.5S9.1 5 8.5 3.5z"/><path d="M12 6v14.5M6.8 16.3h10.4" opacity=".7"/>',
+  bas: '<path d="M6.2 3.5h11.6l1.4 17h-4.6l-2.3-10.6h-.6l-2.3 10.6H4.8z"/><path d="M6.1 6.3h11.8M12 6.3v3.6" opacity=".8"/>',
+  bague: '<circle cx="12" cy="14.4" r="5.8"/><circle cx="12" cy="14.4" r="3.9" opacity=".6"/><path d="M9.6 8.8 10.8 6.1h2.4l1.2 2.7L12 10.4z"/><path d="M18 3.6l.5 1.2 1.2.5-1.2.5-.5 1.2-.5-1.2-1.2-.5 1.2-.5z" fill="currentColor" stroke="none"/>',
+  collier: '<path d="M4.5 4.2c.4 6.2 3.6 9.9 7.5 9.9s7.1-3.7 7.5-9.9" stroke-dasharray="1.7 1.3"/><path d="M12 14.1v1.7"/><path d="M12 15.8l2.6 2.8-2.6 3.2-2.6-3.2z"/>',
+  boucle: '<path d="M10.2 5.4a1.9 1.9 0 1 1 2.8 1.7c-.7.4-1 .8-1 1.5"/><circle cx="12" cy="13.2" r="4.5"/><path d="M12 17.7v1.1"/><path d="M12 18.8l1.7 1.9-1.7 2.2-1.7-2.2z"/>',
+  ancien: '<circle cx="12" cy="12" r="8.2"/><circle cx="12" cy="12" r="5.3" stroke-dasharray="1.2 1.5"/><path d="M12 3.8v16.4M3.8 12h16.4" opacity=".45"/><path d="M12 6.9l4.4 7.6H7.6z"/><circle cx="12" cy="12.1" r="1.1" fill="currentColor" stroke="none"/>',
+  plan: '<circle cx="12" cy="4.9" r="1.6"/><path d="M11.3 6.4 7 20.2M12.7 6.4 17 20.2M8.7 15.2h6.6"/><path d="M5 18.4a8 8 0 0 0 14 0" opacity=".55"/>',
+};
+const TIER_INK = { 1: '#2a2622', 2: '#3b1d08', 3: '#22303d', 4: '#4a3208', 5: '#ffffff' };
+const planSeal = (t) => `<circle cx="37.4" cy="36.6" r="6.7" fill="url(#ra-t${Math.min(5, Math.max(1, t))})" stroke="#000" stroke-opacity=".4" stroke-width=".8"/>
+    <circle cx="37.4" cy="36.6" r="5" fill="none" stroke="#fff" stroke-opacity=".4" stroke-width=".6"/>
+    <text x="37.4" y="38.95" text-anchor="middle" font-family="Cinzel, Georgia, serif" font-size="6.6" font-weight="700" letter-spacing="-.2" fill="${TIER_INK[Math.min(5, Math.max(1, t))]}">T${t}</text>`;
+function planArt(piece, tier) {
+  const old = piece === 'ancien';
+  const glyph = PLAN_GLYPH[piece] || PLAN_GLYPH.plan;
+  const at = tier ? 'translate(14.3 11.6) scale(.85)' : 'translate(15.3 12.8) scale(.85)';
+  const sheet = old
+    ? `<path d="M11 7.5h27.2l1.3 3.1-1.1 3.4 1.2 3.6-1 3.3 1.1 3.9-1.2 3.4 1 3.2-.9 3.6H11z" fill="url(#ra-pa)"/>
+      <circle cx="31.5" cy="14.5" r="3.6" fill="#8a5a2b" opacity=".13"/><circle cx="18" cy="31" r="2.6" fill="#8a5a2b" opacity=".1"/>
+      <rect x="6.5" y="6" width="6" height="34" rx="3" fill="url(#ra-pa2)"/>
+      <ellipse cx="9.5" cy="6.6" rx="2.9" ry="1.2" fill="#f6e4bb"/>`
+    : `<path d="M11 7.5h27.5a1.5 1.5 0 0 1 1.5 1.5v28.5a1.5 1.5 0 0 1-1.5 1.5H11z" fill="url(#ra-bp)"/>
+      <path d="M16 8v30.5M21 8v30.5M26 8v30.5M31 8v30.5M36 8v30.5M11.5 13h28M11.5 18h28M11.5 23h28M11.5 28h28M11.5 33h28" stroke="#cfe3ff" stroke-width=".5" opacity=".16"/>
+      <rect x="13.6" y="10" width="24" height="26.5" rx="1" fill="none" stroke="#cfe3ff" stroke-width=".7" opacity=".4"/>
+      <rect x="6.5" y="6" width="6" height="34" rx="3" fill="url(#ra-bp2)"/>
+      <ellipse cx="9.5" cy="6.6" rx="2.9" ry="1.2" fill="#a9cbf0"/>`;
+  const ink = old ? '#5d3a1a' : '#eef6ff';
+  return `<ellipse cx="24" cy="41.6" rx="17" ry="2.8" fill="#000" opacity=".3"/>
+    <g transform="rotate(-4 24 24)">${sheet}
+      <path d="M8.3 9v28" stroke="#fff" stroke-width="1" stroke-linecap="round" opacity=".35"/>
+      <g transform="${at}" fill="${ink}" fill-opacity="${old ? '.08' : '.12'}" stroke="${ink}" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" style="color:${ink}">${glyph}</g>
+    </g>${tier ? planSeal(tier) : ''}`;
+}
+const PLAN_ART = new Map();
+const planKey = (key) => /^plan(?:-([a-z]+))?(?:-t([1-9]))?$/.exec(String(key || ''));
+
 export const RESOURCE_ICONS = [
   ['chakra', 'Chakra métal'], ['fer', 'Minerai'], ['titane', 'Titane'], ['or', 'Or'],
   ['lingot-fer', 'Lingot de fer'], ['lingot-titane', 'Lingot de titane'], ['lingot-or', "Lingot d'or"],
   ['charbon', 'Charbon'], ['resine', 'Résine'], ['bois', 'Bois'], ['peau', 'Peau'], ['cuivre', 'Cuivre'], ['sac', 'Sac'],
+  ['plan-ancien', 'Plan ancien'], ['plan-botte', 'Plan de botte'], ['plan-gant', 'Plan de gant'], ['plan-haut', 'Plan de haut'],
+  ['plan-bas', 'Plan de bas'], ['plan-bague', 'Plan de bague'], ['plan-collier', 'Plan de collier'], ['plan-boucle', 'Plan de boucle'],
+  ['plan', 'Autre plan'],
   ['generic', 'Caisse'],
 ];
+// Icône de plan sans le tier (plan-botte-t3 → plan-botte), pour le choix d'icône
+export const planBase = (key) => String(key || '').replace(/-t[1-9]$/, '');
 export function resArt(key, cls = 'res-art') {
-  return raw(`<svg class="${cls}" viewBox="0 0 48 48" aria-hidden="true" focusable="false">${RES[key] || RES.generic}</svg>`);
+  let body = RES[key];
+  if (!body) {
+    const m = planKey(key);
+    if (m) {
+      if (!PLAN_ART.has(key)) PLAN_ART.set(key, planArt(m[1] || 'plan', m[2] ? Number(m[2]) : 0));
+      body = PLAN_ART.get(key);
+    }
+  }
+  return raw(`<svg class="${cls}" viewBox="0 0 48 48" aria-hidden="true" focusable="false">${body || RES.generic}</svg>`);
 }
 
 // ───────────────────────── Coffre (expédition du jour) ─────────────────────────

@@ -58,7 +58,7 @@ if (!introDone) {
 // ───────────────────────── Entrée des pages ─────────────────────────
 // Les blocs de la page montent un par un, puis les lignes de chaque carte.
 const GROUPS = '.grid, .res-grid, .stack, .stack-lg, .exp-list, .auth-branches, .org-grid, .member-grid, .place-grid';
-const ROWS = '.list > li, .feed > li, .exp-list > .exp, tbody > tr, .mini-stock > a, .agenda > a, .rank > li';
+const ROWS = '.list > li, .feed > li, .exp-list > .exp, tbody > tr, .mini-stock > a, .agenda > a, .rank > li, .tiles > .rtile';
 
 export function animateIn(root, { max = 18 } = {}) {
   if (!root || calm()) return;

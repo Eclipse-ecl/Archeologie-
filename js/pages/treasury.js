@@ -93,7 +93,7 @@ export async function render(ctx) {
 
     <div class="pipeline mt-lg">
       <div class="pipe">${icon('compass')}<b>1. Expéditions</b><span>Le butin entre dans l'entrepôt à la clôture.</span></div>
-      <div class="pipe">${icon('receipt')}<b>2. Ventes</b><span>Rayonnement vend les ressources : l'argent arrive ici.</span></div>
+      <div class="pipe">${icon('receipt')}<b>2. Ventes</b><span>La Gérance et l'intendance vendent les ressources : l'argent arrive ici.</span></div>
       <div class="pipe">${icon('wallet')}<b>3. Paie</b><span>Salaires calculés selon le rang, le coffre et l'avis du chef.</span></div>
       <div class="pipe">${icon('globe')}<b>4. Économie</b><span>Ce qui reste après la paie est versé à l'économie.</span></div>
     </div>

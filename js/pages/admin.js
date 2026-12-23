@@ -2,10 +2,13 @@
 import {
   html, join, attr, rpc, state, bind, CONFIG, branchById, isGerance, money, num, signed, plural,
   fmtDate, fmtDateTime, fmtRel, fmtDuration, toast, busy, openModal, confirmBox, go, currency,
-  ROLES, MEMBER_STATUS, TREASURY_KIND, wishesOf, branchesOf,
+  ROLES, MEMBER_STATUS, TREASURY_KIND, wishesOf, branchesOf, deN,
 } from '../core.js';
-import { icon, stars, resArt, RESOURCE_ICONS } from '../icons.js';
-import { pageHead, who, avatar, branchTag, branchTags, roleTag, tierBadge, emptyState, stat, memberSelect, safeColor } from '../ui.js';
+import { icon, stars, resArt, RESOURCE_ICONS, planBase } from '../icons.js';
+import {
+  pageHead, who, avatar, branchTag, branchTags, roleTag, tierBadge, emptyState, stat, memberSelect, safeColor,
+  RES_CATS, resCat, lowAlertOn, byCategory, resHay, matcher,
+} from '../ui.js';
 import { openTreasuryModal } from './treasury.js';
 import { openPricesModal } from './stock.js';
 import { refreshMe } from '../app.js';
@@ -148,7 +151,7 @@ function memberRows(list) {
   return join(list, (p) => html`<tr>
     <td class="lead">${who(p, { size: 'sm', sub: p.grade || `@${p.username}`, crown: p.role === 'gerance' })}</td>
     <td data-label="Branches">${branchTags(p)}</td>
-    <td data-label="Rôle">${roleTag(p.role)}</td>
+    <td data-label="Rôle">${roleTag(p.role)}${p.stock_manager && p.role !== 'gerance' ? html` <span class="badge plain" title="Gère l'entrepôt, les ventes et les prix">${icon('crate', 'ico-sm')}Intendance</span>` : ''}</td>
     <td data-label="Statut"><span class="badge ${STATUS_BADGE[p.status] || 'plain'}">${MEMBER_STATUS[p.status] || p.status}</span></td>
     <td class="num" data-label="Expéditions">${num(p.expeditions)}</td>
     <td class="small faint nowrap" data-label="Vu">${p.last_seen_at ? fmtRel(p.last_seen_at) : 'Jamais'}</td>
@@ -186,7 +189,7 @@ function membersTab(d) {
 
 function openMemberModal(p, onDone) {
   openModal({
-    title: `Fiche de ${p.display_name}`,
+    title: `Fiche ${deN(p.display_name)}`,
     icon: 'user',
     body: html`<div class="form">
       <div class="row">${avatar(p, 'md')}<div><b>${p.display_name}</b><div class="xsmall faint">@${p.username}${p.joined_at ? ` · membre depuis le ${fmtDate(p.joined_at)}` : ''}</div></div></div>
@@ -199,12 +202,14 @@ function openMemberModal(p, onDone) {
         <div class="field"><label for="m-g">Grade</label><input class="input" id="m-g" name="grade" maxlength="40" value="${p.grade}" placeholder="Ex. Archéologue confirmé"></div>
         <div class="field"><label for="m-s">Statut</label><select class="select" id="m-s" name="status">${join(['actif', 'suspendu', 'ancien'], (k) => html`<option value="${k}"${attr(p.status === k, 'selected')}>${MEMBER_STATUS[k]}</option>`)}</select></div>
       </div>
+      <label class="switch"><input type="checkbox" name="stock_manager"${attr(p.stock_manager, 'checked')}><span><b>Intendance</b> : gère l'entrepôt, les ventes, les prix et les demandes. La Gérance l'a toujours.</span></label>
       <p class="xsmall faint">Suspendu : plus d'accès au site. Ancien : garde son historique sans accès. Un chef de branche gère la page et les expéditions de sa branche principale.</p>
     </div>`,
     onMount: (dlg) => dlg.addEventListener('change', (e) => { if (e.target.matches('[data-main]')) syncPicker(dlg); }),
     onSubmit: async (f, v) => {
+      const stock = !!f.querySelector('[name="stock_manager"]').checked;
       await rpc('update_member', { p_user: p.id, p_branch: v.branch || null, p_role: v.role, p_grade: v.grade || '', p_status: v.status,
-        p_branches: allOf(v.branch, pickedAlso(f)) });
+        p_branches: allOf(v.branch, pickedAlso(f)), ...(stock !== !!p.stock_manager ? { p_stock_manager: stock } : {}) });
       toast('Fiche mise à jour.');
       await onDone();
     },
@@ -213,7 +218,7 @@ function openMemberModal(p, onDone) {
 
 function openPasswordModal(p) {
   openModal({
-    title: `Mot de passe de ${p.display_name}`,
+    title: `Mot de passe ${deN(p.display_name)}`,
     icon: 'key',
     body: html`<div class="form">
       <p class="small muted">Pour un membre qui a oublié le sien. Donne-lui le nouveau mot de passe en privé : il pourra le changer depuis son profil.</p>
@@ -223,7 +228,7 @@ function openPasswordModal(p) {
     onSubmit: async (f, v) => {
       if (!v.pw || v.pw.length < 6) throw new Error('Six caractères minimum.');
       await rpc('set_member_password', { p_user: p.id, p_password: v.pw });
-      toast(`Mot de passe de ${p.display_name} changé.`);
+      toast(`Mot de passe ${deN(p.display_name)} changé.`);
     },
   });
 }
@@ -468,13 +473,18 @@ async function treasuryTab(ctx) {
 
 // ───────────────────────── Ressources ─────────────────────────
 function openResourceModal(r, onDone) {
-  const cur = r ? r.icon : 'generic';
+  const cur = r ? planBase(r.icon) : 'generic';
+  const cat = r ? resCat(r) : 'objets';
   openModal({
     title: r ? `Modifier : ${r.name}` : 'Nouvelle ressource',
     icon: 'crate',
     wide: true,
     body: html`<div class="form">
-      <div class="field"><label for="r-n">Nom</label><input class="input" id="r-n" name="name" maxlength="60" required value="${r ? r.name : ''}" placeholder="Ex. Cristal de chakra"></div>
+      <div class="form-row">
+        <div class="field"><label for="r-n">Nom</label><input class="input" id="r-n" name="name" maxlength="60" required value="${r ? r.name : ''}" placeholder="Ex. Cristal de chakra, Plan de casque T3"></div>
+        <div class="field"><label for="r-c">Catégorie</label><select class="select" id="r-c" name="category" data-cat>${join(RES_CATS, (c) => html`<option value="${c.id}"${attr(c.id === cat, 'selected')}>${c.label}</option>`)}</select>
+          <span class="hint">Rangement de l'entrepôt. Un plan nommé « Plan de … T3 » se range dans l'armoire à plans.</span></div>
+      </div>
       <div class="field"><span class="label">Icône</span>
         <div class="icon-pick">${join(RESOURCE_ICONS, ([k, l]) => html`<label><input type="radio" name="icon" value="${k}"${attr(cur === k, 'checked')}><span>${resArt(k)}<small>${l}</small></span></label>`)}</div></div>
       <div class="form-row three">
@@ -484,6 +494,7 @@ function openResourceModal(r, onDone) {
       </div>
       <div class="field"><label for="r-d">Description</label><textarea class="textarea" id="r-d" name="description" maxlength="500" style="min-height:70px">${r ? r.description : ''}</textarea></div>
       <label class="switch"><input type="checkbox" name="sellable" data-sellable${attr(!r || r.sellable !== false, 'checked')}><span>Se revend : elle a un prix et peut entrer dans une vente</span></label>
+      <label class="switch"><input type="checkbox" name="low_alert" data-low${attr(r ? lowAlertOn(r) : false, 'checked')}><span>Signaler quand le stock est bas (seuil des Paramètres)</span></label>
       <label class="switch"><input type="checkbox" name="active"${attr(!r || r.active, 'checked')}><span>Active : visible dans l'entrepôt, le butin et les ventes</span></label>
     </div>`,
     submit: r ? 'Enregistrer' : 'Ajouter',
@@ -494,16 +505,28 @@ function openResourceModal(r, onDone) {
         price.disabled = !sell.checked;
         if (!sell.checked) price.value = '0';
       });
+      // Nouvelle ressource : l'alerte suit la catégorie (coupée pour les plans et les objets)
+      if (!r) {
+        const low = dlg.querySelector('[data-low]');
+        const catSel = dlg.querySelector('[data-cat]');
+        const syncLow = () => { low.checked = !['plans', 'objets'].includes(catSel.value); };
+        catSel.addEventListener('change', syncLow);
+        syncLow();
+      }
     },
     onSubmit: async (f, v) => {
       if (!v.name || v.name.length < 2) throw new Error('Donne un nom à la ressource.');
       const sellable = !!v.sellable;
       const price = sellable ? v.price : 0;
       if (price == null || price < 0) throw new Error('Indique un prix de vente.');
+      // Icône de plan : le sceau prend le tier écrit à la fin du nom (« … T3 »)
+      let ic = v.icon || 'generic';
+      const tier = /\bT\s*([1-9])\s*$/i.exec(v.name);
+      if (/^plan(-[a-z]+)?$/.test(ic) && tier) ic = `${ic}-t${tier[1]}`;
       await rpc('save_resource', {
-        p_id: r ? r.id : null, p_name: v.name, p_icon: v.icon || 'generic', p_price: Math.round(price),
+        p_id: r ? r.id : null, p_name: v.name, p_icon: ic, p_price: Math.round(price),
         p_unit: v.unit || 'unité', p_description: v.description || '', p_sort: Math.round(v.sort || 0), p_active: !!v.active,
-        p_sellable: sellable,
+        p_sellable: sellable, p_category: v.category || 'objets', p_low_alert: !!v.low_alert,
       });
       toast(r ? 'Ressource mise à jour.' : 'Ressource ajoutée.');
       await onDone();
@@ -516,16 +539,20 @@ function resourcesTab(d) {
     <div class="card-h"><h2>${icon('crate')}Ressources et prix</h2><div class="row" style="gap:8px"><button class="btn btn-outline btn-sm" data-act="prices">${icon('coins', 'ico-sm')}Changer les prix</button><button class="btn btn-gold btn-sm" data-act="new-res">${icon('plus', 'ico-sm')}Nouvelle ressource</button></div></div>
     <div class="card-b">
       <p class="small muted" style="margin-bottom:12px">Le prix de vente sert à estimer le butin et pré-remplit les ventes. Une ressource avec un historique se désactive au lieu d'être supprimée.</p>
+      <label class="search res-search" style="max-width:420px;margin-bottom:10px"><span class="sr-only">Chercher une ressource</span>${icon('search')}<input class="input input-sm" type="search" autocomplete="off" placeholder="Chercher une ressource" data-input="res-q"></label>
       <div class="table-wrap"><table class="table stack">
         <thead><tr><th>Ressource</th><th class="num">Prix</th><th class="num">En stock</th><th>État</th><th></th></tr></thead>
-        <tbody>${join(d.resources, (r) => html`<tr${attr(!r.active, 'class', 'faint')}>
-          <td class="lead"><span class="row">${resArt(r.icon)}<span><b>${r.name}</b><span class="xsmall faint" style="display:block">par ${r.unit}</span></span></span></td>
+        ${join(byCategory(d.resources), (g) => html`<tbody data-res-group>
+        <tr class="group-row"><th colspan="5">${resArt(g.art)}${g.label} <span class="faint">· ${g.list.length}</span></th></tr>
+        ${join(g.list, (r) => html`<tr${attr(!r.active, 'class', 'faint')} data-hay="${resHay(r)}">
+          <td class="lead"><span class="row">${resArt(r.icon)}<span><b>${r.name}</b><span class="xsmall faint" style="display:block">par ${r.unit}${lowAlertOn(r) ? '' : ' · sans alerte de stock'}</span></span></span></td>
           <td class="num" data-label="Prix">${r.sellable === false ? html`<span class="faint">Ne se revend pas</span>` : html`<b>${money(r.price)}</b>`}</td>
           <td class="num" data-label="En stock">${num(r.quantity)}</td>
           <td data-label="État">${r.active ? html`<span class="badge good">Active</span>` : html`<span class="badge plain">Désactivée</span>`}</td>
           <td class="actions"><button class="btn btn-ghost btn-xs" data-act="edit-res" data-id="${r.id}">${icon('edit', 'ico-sm')}Modifier</button>
             <button class="btn btn-ghost btn-xs" data-act="del-res" data-id="${r.id}" aria-label="Supprimer ${r.name}">${icon('trash', 'ico-sm')}</button></td>
-        </tr>`)}</tbody></table></div>
+        </tr>`)}</tbody>`)}</table></div>
+      <p class="small faint center mt" data-res-none hidden>Aucune ressource ne correspond.</p>
     </div>
   </section>`;
 }
@@ -694,8 +721,9 @@ function systemTab(d) {
 // ───────────────────────── Rôles ─────────────────────────
 const sameSet = (a, b) => [...a].sort().join() === [...b].sort().join();
 const sameRole = (p, e) => (p.branch || '') === e.branch && sameSet(alsoOf(p), e.also) && p.role === e.role
-  && (p.grade || '').trim() === e.grade.trim();
-const currentRole = (p) => roleEdits.get(p.id) || { branch: p.branch || '', also: alsoOf(p), role: p.role, grade: p.grade || '' };
+  && (p.grade || '').trim() === e.grade.trim() && !!p.stock_manager === !!e.stock;
+const currentRole = (p) => roleEdits.get(p.id)
+  || { branch: p.branch || '', also: alsoOf(p), role: p.role, grade: p.grade || '', stock: !!p.stock_manager };
 
 function orgList(list, empty) {
   if (!list.length) return html`<p class="xsmall faint">${empty}</p>`;
@@ -711,6 +739,9 @@ function orgChart(active) {
       <div class="org-top">
         <div class="org-label">${icon('crown', 'ico-sm')}Gérance</div>
         ${orgList(ger, 'Personne à la Gérance.')}
+        <i class="org-break" aria-hidden="true"></i>
+        <div class="org-label" title="Gère l'entrepôt, les ventes, les prix et les demandes avec la Gérance">${icon('crate', 'ico-sm')}Intendance</div>
+        ${orgList(active.filter((p) => p.stock_manager && p.role !== 'gerance'), "Personne pour l'instant : la Gérance gère seule l'entrepôt.")}
       </div>
       <div class="org-branches">${join(state.branches, (b) => {
         const people = active.filter((p) => branchesOf(p).includes(b.id));
@@ -746,6 +777,7 @@ function roleRow(p) {
     </td>
     <td data-label="Rôle"><select class="select" data-change="r-edit" data-f="role" aria-label="Rôle de ${p.display_name}">${roleOptionsFit(c.role)}</select></td>
     <td data-label="Grade"><input class="input" data-input="r-edit" data-f="grade" maxlength="40" value="${c.grade}" placeholder="Aucun" aria-label="Grade de ${p.display_name}"></td>
+    <td data-label="Intendance"><label class="switch" title="${c.role === 'gerance' ? "La Gérance gère toujours l'entrepôt" : "Gère l'entrepôt, les ventes, les prix et les demandes"}"><input type="checkbox" data-change="r-edit" data-f="stock"${attr(c.stock || c.role === 'gerance', 'checked')}${attr(c.role === 'gerance', 'disabled')} aria-label="Intendance pour ${p.display_name}"><span class="small">Entrepôt</span></label></td>
     <td class="actions"><button class="btn btn-ghost btn-xs" type="button" data-act="r-undo" data-id="${p.id}"${attr(!e, 'hidden')} aria-label="Annuler les changements de ${p.display_name}">${icon('back', 'ico-sm')}Annuler</button></td>
   </tr>`;
 }
@@ -763,10 +795,10 @@ function rolesTab(d) {
           <label class="search"><span class="sr-only">Chercher un membre</span>${icon('search')}<input class="input" type="search" placeholder="Chercher un membre" data-input="r-search"></label>
         </div>
         <div class="table-wrap"><table class="table stack roles-table">
-          <thead><tr><th>Membre</th><th>Branches</th><th>Rôle</th><th>Grade</th><th></th></tr></thead>
+          <thead><tr><th>Membre</th><th>Branches</th><th>Rôle</th><th>Grade</th><th>Intendance</th><th></th></tr></thead>
           <tbody data-rrows></tbody>
         </table></div>
-        <p class="xsmall faint mt">Gérance : accès à tout le site, paie et réglages compris. Chef de branche : gère la page et les expéditions de sa branche principale. Membre : participe aux expéditions et voit la page de ses branches. « Aussi dans » ajoute d'autres branches à la principale : la personne voit leurs pages et leurs expéditions réservées. Le grade est un titre libre affiché sous le nom. Les comptes suspendus ou anciens se gèrent dans l'onglet Membres.</p>
+        <p class="xsmall faint mt">Gérance : accès à tout le site, paie et réglages compris. Chef de branche : gère la page et les expéditions de sa branche principale. Membre : participe aux expéditions et voit la page de ses branches. « Aussi dans » ajoute d'autres branches à la principale : la personne voit leurs pages et leurs expéditions réservées. Le grade est un titre libre affiché sous le nom. Intendance : la personne gère l'entrepôt, les ventes, les prix et les demandes ; la Gérance le fait toujours. Les comptes suspendus ou anciens se gèrent dans l'onglet Membres.</p>
       </div>
     </section>
     <div class="save-bar" data-savebar hidden>
@@ -840,7 +872,7 @@ export async function render(ctx) {
       return !s || `${p.display_name} ${p.username} ${c.grade}`.toLowerCase().includes(s);
     });
     body.innerHTML = String(list.length ? join(list, roleRow)
-      : html`<tr><td colspan="5">${emptyState({ icon: 'users', text: 'Personne ne correspond.', small: true })}</td></tr>`);
+      : html`<tr><td colspan="6">${emptyState({ icon: 'users', text: 'Personne ne correspond.', small: true })}</td></tr>`);
     syncBar();
   };
   drawRoles();
@@ -875,7 +907,7 @@ export async function render(ctx) {
       await busy(el, async () => {
         await rpc('update_member', { p_user: p.id, p_branch: p.branch || null, p_role: p.role || 'membre', p_grade: p.grade || '', p_status: 'en_attente' });
         await refresh();
-      }, `L'inscription de ${p.display_name} est de nouveau en attente.`);
+      }, `L'inscription ${deN(p.display_name)} est de nouveau en attente.`);
     },
     mfilter: (el) => { mFilter = el.dataset.f; seg(el); drawMembers(); },
     msearch: (el) => { mSearch = el.value; drawMembers(); },
@@ -888,11 +920,21 @@ export async function render(ctx) {
       const tr = el.closest('tr[data-id]');
       const p = findMember(tr.dataset.id);
       if (el.matches('[data-main]')) syncPicker(tr);
+      const role = tr.querySelector('[data-f="role"]').value;
+      // La Gérance gère toujours l'entrepôt : sa case reste cochée et figée, le droit enregistré ne bouge pas.
+      const st = tr.querySelector('[data-f="stock"]');
+      const stock = st.disabled ? currentRole(p).stock : st.checked;
+      if (el.matches('[data-f="role"]')) {
+        st.disabled = role === 'gerance';
+        st.checked = role === 'gerance' || stock;
+        st.closest('label').title = role === 'gerance' ? "La Gérance gère toujours l'entrepôt" : "Gère l'entrepôt, les ventes, les prix et les demandes";
+      }
       const e = {
         branch: tr.querySelector('[data-main]').value,
         also: pickedAlso(tr),
-        role: tr.querySelector('[data-f="role"]').value,
+        role,
         grade: tr.querySelector('[data-f="grade"]').value,
+        stock,
       };
       if (sameRole(p, e)) roleEdits.delete(p.id); else roleEdits.set(p.id, e);
       tr.classList.toggle('dirty', roleEdits.has(p.id));
@@ -924,7 +966,7 @@ export async function render(ctx) {
         try {
           for (const { p, v } of changes) {
             await rpc('update_member', { p_user: p.id, p_branch: v.branch || null, p_role: v.role, p_grade: v.grade.trim(), p_status: p.status,
-              p_branches: allOf(v.branch, v.also) });
+              p_branches: allOf(v.branch, v.also), ...(!!v.stock !== !!p.stock_manager ? { p_stock_manager: !!v.stock } : {}) });
             roleEdits.delete(p.id);
             saved += 1;
           }
@@ -941,11 +983,18 @@ export async function render(ctx) {
       const text = p.status === 'refuse'
         ? `Le compte est effacé et l'identifiant @${p.username} redevient libre.`
         : "Le compte et ses connexions sont effacés. Ses participations passées restent dans l'historique, sous « Compte supprimé ». Pour garder sa fiche, passe-le plutôt en Ancien.";
-      if (!(await confirmBox({ title: `Supprimer le compte de ${p.display_name} ?`, text, confirm: 'Supprimer définitivement', danger: true }))) return;
+      if (!(await confirmBox({ title: `Supprimer le compte ${deN(p.display_name)} ?`, text, confirm: 'Supprimer définitivement', danger: true }))) return;
       await busy(el, async () => { await rpc('delete_member', { p_user: p.id }); await refresh(); }, 'Compte supprimé.');
     },
     // Ressources
     'new-res': () => openResourceModal(null, refresh),
+    'res-q': (el) => {
+      const ok = matcher(el.value);
+      const tab = el.closest('.card');
+      tab.querySelectorAll('tr[data-hay]').forEach((tr) => { tr.hidden = !ok(tr.dataset.hay); });
+      tab.querySelectorAll('[data-res-group]').forEach((g) => { g.hidden = !g.querySelector('tr[data-hay]:not([hidden])'); });
+      tab.querySelector('[data-res-none]').hidden = !!tab.querySelector('tr[data-hay]:not([hidden])');
+    },
     prices: () => openPricesModal(d.resources.filter((r) => r.active), refresh),
     'edit-res': (el) => openResourceModal(d.resources.find((r) => r.id === el.dataset.id), refresh),
     'del-res': async (el) => {

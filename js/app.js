@@ -416,7 +416,7 @@ window.addEventListener('hashchange', () => {
 const NOTIF_ICON = {
   expedition: 'compass', depart: 'play', cloture: 'archive', annulation: 'ban', participant: 'user-plus',
   commandement: 'flag', avis: 'sparkle', salaire: 'wallet', annonce: 'megaphone', chronique: 'book',
-  inscription: 'user-plus', candidature: 'user-plus', bienvenue: 'unlock', branche: 'gem', role: 'shield', logistique: 'inbox',
+  inscription: 'user-plus', candidature: 'user-plus', bienvenue: 'unlock', branche: 'gem', role: 'shield', logistique: 'inbox', casier: 'locker',
   demande: 'inbox', membre: 'user', stock: 'crate', planning: 'calendar', info: 'bell',
 };
 let floating = null;

@@ -7,6 +7,7 @@ import { icon, resArt, stars } from '../icons.js';
 import {
   tierBadge, statusBadge, branchTag, dangerMeter, who, avatar, steps, emptyState, starInput, wireStars,
   openEditExpeditionModal, memberSelect, riddleItem, riddleHandlers, spoilerKeys,
+  byCategory, planBoard, planTierTag, resHay, resSearch, wireResSearch,
 } from '../ui.js';
 
 const RATING_WORDS = ['', 'Décevant', 'Discret', 'Correct', 'Impliqué', 'Exemplaire'];
@@ -342,9 +343,31 @@ function watchStatus(ctx, e) {
   }, 20000);
 }
 
+// Une ligne de butin : la ressource et sa quantité
+const lootLine = (r, cur) => html`<div class="loot" style="background:var(--sunken)" data-hay="${resHay(r)}">${resArt(r.icon)}
+  <div class="grow" style="min-width:0"><b style="font-size:14.5px">${r.name}</b><span>${r.sellable === false ? 'Ne se revend pas' : `${money(r.price)} l'unité`}</span></div>
+  <input class="input input-sm num" style="width:110px" type="number" min="0" max="100000" inputmode="numeric" name="loot_${r.id}" data-num data-price="${r.price}" data-name="${r.name}" value="${cur || ''}" placeholder="0" aria-label="Quantité de ${r.name}">
+</div>`;
+
+// Plans du butin : une case à remplir par pièce et par tier
+function lootPlanGrid(board, current) {
+  return html`<div class="plan-wrap"><table class="plan-grid plan-input">
+    <thead><tr><th scope="col"><span class="sr-only">Pièce</span></th>${join(board.tiers, (t) => html`<th scope="col">${planTierTag(t)}</th>`)}</tr></thead>
+    <tbody>${join(board.rows, (row) => html`<tr data-prow>
+      <th scope="row"><span class="pg-piece">${resArt(row.icon)}<span>${row.label}</span></span></th>
+      ${join(board.tiers, (t) => {
+        const r = row.cells.get(t);
+        return r ? html`<td><label class="pcell pin${current.get(r.id) ? ' has' : ''}" data-hay="${resHay(r)}"><span class="sr-only">${r.name}</span>
+            <input class="input num" type="number" min="0" max="100000" inputmode="numeric" name="loot_${r.id}" data-num data-price="${r.price}" data-name="${r.name}" value="${current.get(r.id) || ''}" placeholder="0" aria-label="Quantité de ${r.name}"></label></td>`
+          : html`<td><span class="pcell none"><span class="sr-only">Pas de plan ${row.label} T${t}</span></span></td>`;
+      })}
+    </tr>`)}</tbody></table></div>`;
+}
+
 function openReport(e, data, refresh) {
   const current = new Map((data.loot || []).map((l) => [l.resource_id, l.quantity]));
   const res = data.resources || [];
+  const groups = byCategory(res);
   openModal({
     title: `Compte-rendu de l'expédition n°${e.num}`,
     icon: 'scroll',
@@ -358,11 +381,19 @@ function openReport(e, data, refresh) {
         </div></div>
       ${e.status === 'terminee' ? html`<div class="field"><span class="label">Durée de l'expédition</span>${durationFields(e.duration_minutes)}</div>` : ''}
       <div class="field"><span class="label">Butin rapporté</span>
-        <div class="stack-sm">${join(res, (r) => html`<div class="loot" style="background:var(--sunken)">${resArt(r.icon)}
-          <div class="grow" style="min-width:0"><b style="font-size:14.5px">${r.name}</b><span>${r.sellable === false ? 'Ne se revend pas' : `${money(r.price)} l'unité`}</span></div>
-          <input class="input input-sm num" style="width:110px" type="number" min="0" max="100000" inputmode="numeric" name="loot_${r.id}" data-num data-price="${r.price}" value="${current.get(r.id) || ''}" placeholder="0" aria-label="Quantité de ${r.name}">
-        </div>`)}</div>
+        ${resSearch()}
+        ${join(groups, (g) => {
+          const board = g.id === 'plans' ? planBoard(g.list) : null;
+          const loose = board ? board.others : g.list;
+          return html`<div class="loot-group" data-group>
+            <div class="kicker-line"><h2>${resArt(g.art, 'res-art kicker-art')}${g.label}</h2></div>
+            ${board && board.rows.length ? lootPlanGrid(board, current) : ''}
+            ${loose.length ? html`<div class="stack-sm${board && board.rows.length ? ' mt' : ''}">${join(loose, (r) => lootLine(r, current.get(r.id)))}</div>` : ''}
+          </div>`;
+        })}
+        <p class="small faint center" data-res-none hidden>Aucune ressource ne correspond à ta recherche.</p>
         <div class="cart-total mt"><span class="muted">Valeur du butin</span><b data-loot-total>0</b></div>
+        <p class="xsmall muted loot-summary" data-loot-summary></p>
       </div>
       <div class="field"><label for="r-f">Découvertes</label><textarea class="textarea" id="r-f" name="findings" maxlength="4000" placeholder="Ce que le groupe a trouvé, vu, appris…">${e.findings || ''}</textarea></div>
       <div class="field"><label for="r-d">Mot du chef d'expédition</label><textarea class="textarea" id="r-d" name="debrief" maxlength="8000" placeholder="Comment ça s'est passé, les difficultés, les consignes pour la prochaine fois…">${e.debrief || ''}</textarea></div>
@@ -370,12 +401,22 @@ function openReport(e, data, refresh) {
     submit: 'Enregistrer le compte-rendu',
     onMount: (dlg) => {
       const total = dlg.querySelector('[data-loot-total]');
+      const summary = dlg.querySelector('[data-loot-summary]');
       const upd = () => {
         let t = 0;
-        dlg.querySelectorAll('[data-price]').forEach((i) => { t += (Number(i.value) || 0) * Number(i.dataset.price); });
+        const noted = [];
+        dlg.querySelectorAll('[data-price]').forEach((i) => {
+          const n = Math.max(0, Math.round(Number(i.value) || 0));
+          t += n * Number(i.dataset.price);
+          if (n) noted.push(`${num(n)} × ${i.dataset.name}`);
+          const cell = i.closest('.pcell');
+          if (cell) cell.classList.toggle('has', n > 0);
+        });
         total.textContent = money(t);
+        summary.textContent = noted.length ? `Butin noté : ${noted.join(', ')}.` : 'Aucun butin noté pour le moment.';
       };
       dlg.addEventListener('input', upd);
+      wireResSearch(dlg);
       upd();
     },
     onSubmit: async (f, d) => {

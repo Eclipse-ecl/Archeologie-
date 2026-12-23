@@ -6,7 +6,7 @@ import { safeColor } from '../ui.js';
 const DEFAULT_BRANCHES = [
   { id: 'arcanes', name: 'Arcanes', color: '#7f8cff', tagline: 'La branche principale', description: 'Elle part sur les sites de fouilles et mène les expéditions.' },
   { id: 'vestiges', name: 'Vestiges', color: '#d4506f', tagline: 'La mémoire de la section', description: "Elle retrace l'histoire et laisse une trace écrite de chaque découverte." },
-  { id: 'rayonnement', name: 'Rayonnement', color: '#2fb5a0', tagline: 'La logistique', description: "Elle gère le stock, les ventes, le matériel et l'approvisionnement." },
+  { id: 'rayonnement', name: 'Rayonnement', color: '#2fb5a0', tagline: 'Recrutement et relations', description: "Elle fait connaître l'archéologie et mène les recrutements. Elle est le lien avec les sections extérieures." },
   { id: 'exploration', name: 'Exploration', color: '#df7a3a', tagline: 'Les éclaireurs', description: "Elle s'occupe des missions dangereuses et part en éclaireur." },
 ];
 
@@ -44,7 +44,8 @@ export async function renderAuth(container, { onLoggedIn }) {
     if (s && s.section_name) sectionName = s.section_name;
   } catch { /* base pas encore installée : on garde les valeurs par défaut */ }
   state.branches = branches;
-  let mode = 'login';
+  // Le lien d'inscription que Rayonnement donne aux recrues (…#/inscription) ouvre directement le formulaire
+  let mode = /^#\/inscription\b/.test(location.hash) ? 'signup' : 'login';
 
   const art = html`<section class="auth-art">
     <div class="auth-scene" aria-hidden="true">${sceneArt('xMidYMax slice')}<div class="lamp"></div>

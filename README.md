@@ -49,8 +49,9 @@ Si le projet a quand même été mis en pause, il se relance depuis le tableau d
 - Gérance : voit tout, valide les inscriptions, règle les paramètres, valide la paie.
 - Chef de branche : gère la page et les expéditions de sa branche principale.
 - Membre : s'inscrit aux expéditions, consulte son casier et la page de ses branches.
+- Intendance : un droit que la Gérance donne à qui elle veut (Gérance → Rôles, colonne Intendance). La personne gère l'entrepôt, les ventes, les prix et les demandes. La Gérance l'a toujours.
 
-Un membre peut être dans plusieurs branches. Il a une branche principale, celle qu'il dirige s'il est chef, et d'autres branches en plus (« Aussi dans »). Chaque branche lui ouvre sa page et ses expéditions réservées. Avec Rayonnement en plus, il gère aussi l'entrepôt ; avec Arcanes ou Exploration, il complète l'Atlas.
+Un membre peut être dans plusieurs branches. Il a une branche principale, celle qu'il dirige s'il est chef, et d'autres branches en plus (« Aussi dans »). Chaque branche lui ouvre sa page et ses expéditions réservées. Avec Arcanes ou Exploration, il complète l'Atlas ; avec Rayonnement, il publie des annonces pour toute la section et tient le carnet des relations.
 
 L'onglet Gérance → Rôles montre qui est à la Gérance et qui est dans chaque branche, chefs compris. On y change la branche principale, les autres branches ou le rôle de chacun, on peut ajouter un grade, puis on enregistre tout d'un coup. La fiche d'un membre (Gérance → Membres → Modifier) permet les mêmes changements. Le site garde toujours au moins une personne à la Gérance.
 
@@ -87,20 +88,41 @@ La page Planning montre les rendez-vous de la section, semaine par semaine ou su
 
 Un rendez-vous peut revenir chaque semaine, avec ou sans date de fin. « Annuler ce jour » retire une seule date sans toucher aux autres semaines, et « Rétablir ce jour » la remet. Un rendez-vous de branche peut être réservé aux membres de cette branche : les autres ne le voient pas. À l'ajout, la case « Prévenir les membres concernés » envoie une notification qui mène au bon jour du planning.
 
+### Les branches
+
+- Arcanes : la branche principale. Sa page classe les lieux par ce qu'ils ont rapporté.
+- Vestiges : l'histoire et les traces écrites. Sa page liste les chroniques en cours et les expéditions clôturées qui n'ont pas encore la leur.
+- Rayonnement : la mise en avant de l'archéologie, les recrutements et les relations avec les sections extérieures. Sa page suit les inscriptions en attente et les arrivées, donne le lien d'inscription à envoyer aux recrues (il ouvre directement le formulaire), et permet de publier une annonce pour toute la section. Le carnet des relations garde une fiche par section extérieure (contact, état de la relation, notes) et la liste des échanges avec elle : rencontres, accords, événements communs, incidents.
+- Exploration : les missions dangereuses et les éclaireurs. Sa page réunit les rapports de reconnaissance et classe les lieux par danger.
+
 ### Entrepôt et ventes
 
-Ressources de départ : chakra métal, minerai de fer, titane, pépite d'or, charbon, résine, bois, les lingots de fer, de titane et d'or, la peau et le cuivre. Les prix de départ sont des exemples.
+Ressources de départ : chakra métal, minerai de fer, titane, pépite d'or, cuivre, charbon, résine, bois, peau, les lingots de fer, de titane et d'or, et 23 plans (plan ancien T2 à T4, plans de botte, gant, haut, bas, bague et collier T2 à T4, plans de boucle T3 et T4). Les prix de départ sont des exemples.
+
+L'entrepôt range les ressources par catégorie : minerais, lingots, matériaux, plans et objets. Les plans s'affichent dans une armoire, une ligne par pièce et une colonne par tier. La barre de recherche trouve une ressource par son nom ou sa catégorie (« fer », « botte T3 », « plans »), et l'interrupteur « En stock » cache ce qui est à zéro. Les plans et les objets n'ont pas d'alerte de stock bas ; le réglage se change ressource par ressource dans Gérance → Ressources.
 
 Le sac de voleur entre dans l'entrepôt et dans le butin, mais il ne se revend pas : il n'a pas de prix et une vente le refuse. Dans Gérance → Ressources, le réglage « Se revend » fait la même chose pour n'importe quelle ressource.
 
-Rayonnement et la Gérance :
+La Gérance et l'intendance :
 
-- changent les prix avec le bouton « Prix » (Entrepôt, page Rayonnement, ou Gérance → Ressources pour la Gérance). Chaque changement reste visible dans la carte « Prix de vente » ;
+- changent les prix avec le bouton « Prix » (Entrepôt, ou Gérance → Ressources pour la Gérance). Chaque changement reste visible dans la carte « Prix de vente » ;
 - enregistrent une vente avec « Nouvelle vente » : les ressources sortent du stock et l'argent entre dans la trésorerie. La case « Vente hors entrepôt » enregistre une vente de ressources qui ne sont pas passées par le stock ;
 - peuvent cocher « Remise de 10 % » : l'acheteur paie 10 % de moins sur toute la vente, et la raison de la remise est obligatoire ;
 - retrouvent toutes les ventes dans la carte « Ce qui a été vendu », avec pour une vente remisée le prix d'avant barré, la remise et sa raison.
 
 La Gérance peut annuler une vente : le stock et la trésorerie reviennent comme avant.
+
+Tout membre peut faire une demande à l'entrepôt (du matériel, des ressources). La Gérance et l'intendance la reçoivent, y répondent et peuvent sortir les ressources du stock.
+
+### Casier
+
+Le casier de chaque membre range ses expéditions (durée, butin, note), ses médailles et, pour lui et la Gérance, ses salaires. Le bouton « Ajouter au casier » y met autre chose à la main :
+
+- un objet que le membre garde, avec une quantité et, s'il le veut, la ressource qui lui donne son dessin ;
+- une activité faite hors expédition, avec sa durée ;
+- une note.
+
+Chacun ajoute dans son propre casier, et la Gérance dans celui de n'importe qui (la personne reçoit une notification). Un ajout marqué « Privé » n'est visible que par le membre et la Gérance. Seuls l'auteur d'un ajout et la Gérance peuvent le modifier ou le retirer. Ces ajouts ne changent ni l'entrepôt ni la paie.
 
 ### Salaires
 

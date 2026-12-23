@@ -1,13 +1,13 @@
 // Quartier général : expédition du jour, chiffres clés, expéditions en cours, annonces, journal.
 import {
-  html, join, rpc, q, sb, state, bind, money, num, fmtDay, fmtRel, fmtDate, plural, toast, busy,
+  html, join, rpc, q, sb, state, bind, money, num, fmtDay, fmtRel, fmtDate, plural, busy,
   fmtElapsed, elapsedSince, expDuration,
-  openModal, confirmBox, isGerance, hours, ROLES, branchesOf, branchById,
+  confirmBox, isGerance, hours, ROLES, branchesOf, branchById,
 } from '../core.js';
 import { icon, chestArt, resArt, sceneArt } from '../icons.js';
 import {
   pageHead, expCard, expHandlers, stat, emptyState, who, avatar, avatars, tierBadge, statusBadge, dangerMeter,
-  openLaunchModal, openDailyLaunchModal, safeColor,
+  openLaunchModal, openDailyLaunchModal, openAnnounceModal, safeColor, lowAlertOn,
 } from '../ui.js';
 import { KINDS, shortDay, dayNum, timeRange, relDay, colorOf } from './planning.js';
 
@@ -82,10 +82,10 @@ function announcements(d) {
     <div class="card-b stack">
       ${list.length ? join(list, (p) => html`<article class="post${p.pinned ? ' pinned' : ''}">
         <div class="between"><h4>${p.pinned ? html`<span class="gold">${icon('pinned', 'ico-sm')}</span> ` : ''}${p.title}</h4>
-          ${d.can_post ? html`<button class="btn btn-ghost btn-icon btn-xs" data-act="del-post" data-id="${p.id}" aria-label="Supprimer l'annonce">${icon('trash', 'ico-sm')}</button>` : ''}</div>
+          ${(p.can_edit ?? isGerance()) ? html`<button class="btn btn-ghost btn-icon btn-xs" data-act="del-post" data-id="${p.id}" aria-label="Supprimer l'annonce">${icon('trash', 'ico-sm')}</button>` : ''}</div>
         ${p.body ? html`<p class="body">${p.body}</p>` : ''}
         <div class="foot">${who(p.author, { size: 'xs' })}<span>${fmtRel(p.created_at)}</span></div>
-      </article>`) : emptyState({ icon: 'megaphone', title: 'Aucune annonce', text: 'Les annonces de la Gérance pour toute la section apparaîtront ici.', small: true })}
+      </article>`) : emptyState({ icon: 'megaphone', title: 'Aucune annonce', text: 'Les annonces de la Gérance et de Rayonnement pour toute la section apparaîtront ici.', small: true })}
     </div>
   </section>`;
 }
@@ -128,7 +128,11 @@ export async function render(ctx) {
   const d = await rpc('get_dashboard');
   const me = state.me;
   const reserve = Number(d.reserve || 0);
-  const lowCount = (d.stock || []).filter((r) => r.quantity <= (state.settings?.stock_alert ?? 10)).length;
+  const lowCount = (d.stock || []).filter((r) => lowAlertOn(r) && r.quantity <= (state.settings?.stock_alert ?? 10)).length;
+  // Entrepôt du QG : ce qui est en stock, les plus grosses valeurs d'abord
+  const inStock = (d.stock || []).filter((r) => r.quantity > 0)
+    .sort((a, b) => b.quantity * (b.sellable === false ? 0 : b.price) - a.quantity * (a.sellable === false ? 0 : a.price) || b.quantity - a.quantity);
+  const stockShown = inStock.slice(0, 8);
 
   ctx.root.innerHTML = String(html`
     <section class="qg-hero">
@@ -170,8 +174,10 @@ export async function render(ctx) {
         ${planningCard(d)}
         <section class="card">
           <div class="card-h"><h2>${icon('crate')}Entrepôt</h2><a class="link" href="#/entrepot">Détails ${icon('chev-r', 'ico-sm')}</a></div>
-          <div class="card-b"><div class="mini-stock">${join(d.stock, (r) => html`<a href="#/entrepot" title="${r.name} : ${num(r.quantity)} en stock, ${r.sellable === false ? 'ne se revend pas' : `${money(r.price)} l'unité`}">
-            ${resArt(r.icon)}<span style="min-width:0"><b>${num(r.quantity)}</b><span>${r.name}</span></span></a>`)}</div></div>
+          <div class="card-b">${stockShown.length ? html`<div class="mini-stock">${join(stockShown, (r) => html`<a href="#/entrepot" title="${r.name} : ${num(r.quantity)} en stock, ${r.sellable === false ? 'ne se revend pas' : `${money(r.price)} l'unité`}">
+            ${resArt(r.icon)}<span style="min-width:0"><b>${num(r.quantity)}</b><span>${r.name}</span></span></a>`)}</div>
+            ${inStock.length > stockShown.length ? html`<a class="link small mt" style="display:inline-flex" href="#/entrepot">Et ${plural(inStock.length - stockShown.length, 'autre ressource en stock', 'autres ressources en stock')} ${icon('chev-r', 'ico-sm')}</a>` : ''}`
+            : emptyState({ icon: 'crate', text: "L'entrepôt est vide pour le moment. Le butin des expéditions y entre à la clôture.", small: true })}</div>
         </section>
         <section class="card">
           <div class="card-h"><h2>${icon('trophy')}Les plus actifs</h2><span class="xsmall faint">30 derniers jours</span></div>
@@ -198,21 +204,7 @@ export async function render(ctx) {
     launch: () => openLaunchModal(),
     retry: () => ctx.refresh(),
     daily: () => openDailyLaunchModal(),
-    announce: () => openModal({
-      title: 'Annonce à toute la section',
-      icon: 'megaphone',
-      body: html`<div class="form">
-        <div class="field"><label for="p-t">Titre</label><input class="input" id="p-t" name="title" maxlength="140" required></div>
-        <div class="field"><label for="p-b">Message</label><textarea class="textarea" id="p-b" name="body" maxlength="5000"></textarea></div>
-        <label class="check"><input type="checkbox" name="pinned"><span><b>Épingler</b> en haut des annonces</span></label></div>`,
-      submit: 'Publier',
-      onSubmit: async (f, v) => {
-        if (!v.title || v.title.length < 2) throw new Error('Donne un titre à ton annonce.');
-        await q(sb.from('posts').insert({ branch: null, title: v.title, body: v.body || '', pinned: !!v.pinned }));
-        toast('Annonce publiée : chaque membre a reçu une notification.');
-        await ctx.refresh();
-      },
-    }),
+    announce: () => openAnnounceModal({ canPin: d.can_pin ?? isGerance(), onDone: ctx.refresh }),
     'del-post': async (el) => {
       if (!(await confirmBox({ title: "Supprimer l'annonce ?", text: 'Elle disparaîtra pour tout le monde.', confirm: 'Supprimer', danger: true }))) return;
       await busy(el, async () => {

@@ -1,11 +1,11 @@
 // Composants d'interface partagés entre les pages.
 import {
-  html, raw, join, attr, state, branchById, money, num, fmtDate, fmtDateTime, fmtRel, initials,
+  html, raw, join, attr, state, branchById, money, fmtDate, fmtDateTime, fmtRel, initials,
   fmtElapsed, elapsedSince, expDuration,
   TIERS, STATUS, ROLES, DANGER, openModal, confirmBox, rpc, q, sb, toast, go, busy, toLocalInput, fromLocalInput,
-  isGerance, inBranch, branchesOf,
+  inBranch, branchesOf,
 } from './core.js';
-import { icon, stars, star, sealArt, ornament } from './icons.js';
+import { icon, star, sealArt, ornament } from './icons.js';
 
 export const safeColor = (c) => (/^#[0-9a-f]{3,8}$/i.test(String(c || '')) ? c : '#e2bd6b');
 
@@ -572,4 +572,144 @@ export function roleLabel(p) {
   const names = branchesOf(p).map((id) => branchById(id)?.name).filter(Boolean);
   if (names.length) parts.push(names.length > 2 ? `${names[0]} +${names.length - 1}` : names.join(' et '));
   return parts.join(' · ');
+}
+
+// ───────────────────────── Ressources : catégories, recherche, armoire à plans ─────────────────────────
+export const RES_CATS = [
+  { id: 'minerais', label: 'Minerais', art: 'fer' },
+  { id: 'lingots', label: 'Lingots', art: 'lingot-or' },
+  { id: 'materiaux', label: 'Matériaux', art: 'bois' },
+  { id: 'plans', label: 'Plans', art: 'plan-ancien-t4' },
+  { id: 'objets', label: 'Objets', art: 'sac' },
+];
+const CAT_IDS = RES_CATS.map((c) => c.id);
+export const catLabel = (id) => (RES_CATS.find((c) => c.id === id) || RES_CATS[RES_CATS.length - 1]).label;
+
+// Texte comparable : minuscules, sans accents ni apostrophes
+export const normText = (s) => String(s == null ? '' : s).normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  .toLowerCase().replace(/['’]/g, ' ').replace(/\s+/g, ' ').trim();
+
+// Catégorie d'une ressource. Une base pas encore à jour n'a pas la colonne : on la devine comme le fait le script.
+export function resCat(r) {
+  if (r && CAT_IDS.includes(r.category)) return r.category;
+  const n = normText(r && r.name);
+  const i = String((r && r.icon) || '');
+  if (n.startsWith('plan ') || i.startsWith('plan')) return 'plans';
+  if (n.startsWith('lingot') || i.startsWith('lingot-')) return 'lingots';
+  if (['chakra', 'fer', 'titane', 'or', 'cuivre'].includes(i)) return 'minerais';
+  if (['charbon', 'resine', 'bois', 'peau'].includes(i)) return 'materiaux';
+  return 'objets';
+}
+// Alerte de stock bas : réglée ressource par ressource, coupée par défaut pour les plans et les objets
+export const lowAlertOn = (r) => (typeof r.low_alert === 'boolean' ? r.low_alert : !['plans', 'objets'].includes(resCat(r)));
+export const unitLabel = (r, n) => (!r.unit || r.unit === 'unité' ? (Math.abs(Number(n)) > 1 ? 'unités' : 'unité') : r.unit);
+
+// Texte où l'on cherche : le nom et la catégorie. Tous les mots tapés doivent y être (« botte t3 », « plan ancien »).
+export const resHay = (r) => normText(`${r.name} ${catLabel(resCat(r))}`);
+export function matcher(query) {
+  const words = normText(query).split(' ').filter(Boolean);
+  return (hay) => words.every((w) => String(hay || '').includes(w));
+}
+// Ressources rangées par catégorie, dans l'ordre de l'entrepôt
+export const byCategory = (res) => RES_CATS.map((c) => ({ ...c, list: res.filter((r) => resCat(r) === c.id) })).filter((g) => g.list.length);
+
+// Plan : pièce et tier lus dans le nom (« Plan de botte T3 », « Plan ancien T2 »)
+export function planInfo(r) {
+  const m = /^plan\s+(?:(?:de|du|des)\s+|d['’]\s*)?(.+?)\s+t\s*(\d+)$/i.exec(String((r && r.name) || '').trim());
+  if (!m) return null;
+  const key = normText(m[1]);
+  const label = key === 'ancien' ? 'Plan ancien' : m[1].charAt(0).toUpperCase() + m[1].slice(1);
+  return { key, label, tier: Number(m[2]) };
+}
+export const planTierTag = (t) => html`<span class="ptier t${Math.min(5, Math.max(1, Number(t) || 1))}">T${t}</span>`;
+
+// Armoire à plans : une ligne par pièce, une colonne par tier. Un plan qui ne suit pas le modèle reste à part.
+export function planBoard(plans) {
+  const rows = new Map();
+  const tiers = new Set();
+  const others = [];
+  for (const r of plans) {
+    const p = planInfo(r);
+    if (!p) { others.push(r); continue; }
+    if (!rows.has(p.key)) {
+      const ic = String(r.icon || '').startsWith('plan') ? String(r.icon).replace(/-t[1-9]$/, '') : `plan-${p.key.replace(/[^a-z]/g, '')}`;
+      rows.set(p.key, { key: p.key, label: p.label, icon: ic, cells: new Map() });
+    }
+    const row = rows.get(p.key);
+    if (row.cells.has(p.tier)) { others.push(r); continue; }
+    row.cells.set(p.tier, r);
+    tiers.add(p.tier);
+  }
+  return { rows: [...rows.values()], tiers: [...tiers].sort((a, b) => a - b), others };
+}
+
+// Liste déroulante des ressources, rangée par catégorie
+export function resOptions(res, { selected, label = (r) => r.name, extra = () => '' } = {}) {
+  return join(byCategory(res), (g) => html`<optgroup label="${g.label}">${join(g.list, (r) => html`<option value="${r.id}"${extra(r)}${attr(selected === r.id, 'selected')}>${label(r)}</option>`)}</optgroup>`);
+}
+
+// Recherche dans une fenêtre : les éléments [data-hay] qui ne correspondent pas se cachent (ou s'estompent
+// dans l'armoire à plans), et un groupe [data-group] sans résultat disparaît.
+export const resSearch = (placeholder = 'Chercher une ressource : fer, botte T3…') => html`<label class="search res-search"><span class="sr-only">Chercher une ressource</span>${icon('search')}<input class="input input-sm" type="search" enterkeyhint="search" autocomplete="off" placeholder="${placeholder}" data-res-q data-no-autofocus></label>`;
+export function wireResSearch(root, onChange) {
+  const input = root.querySelector('[data-res-q]');
+  if (!input) return () => {};
+  const apply = () => {
+    const ok = matcher(input.value);
+    root.querySelectorAll('[data-hay]').forEach((el) => {
+      const hit = ok(el.dataset.hay);
+      if (el.closest('.plan-grid')) el.classList.toggle('dim', !hit);
+      else el.hidden = !hit;
+    });
+    root.querySelectorAll('.plan-grid tr[data-prow]').forEach((tr) => { tr.hidden = !tr.querySelector('[data-hay]:not(.dim)'); });
+    root.querySelectorAll('[data-group]').forEach((g) => { g.hidden = !g.querySelector('[data-hay]:not([hidden]):not(.dim)'); });
+    const none = root.querySelector('[data-res-none]');
+    if (none) none.hidden = !!root.querySelector('[data-hay]:not([hidden]):not(.dim)');
+    if (onChange) onChange();
+  };
+  input.addEventListener('input', apply);
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') e.preventDefault();
+    if (e.key === 'Escape' && input.value) { e.preventDefault(); e.stopPropagation(); input.value = ''; apply(); }
+  });
+  return apply;
+}
+
+// ───────── Annonce à toute la section (QG et page Rayonnement) ─────────
+// Publiée par la Gérance ou par Rayonnement ; chaque membre reçoit une notification.
+export function openAnnounceModal({ canPin = false, onDone } = {}) {
+  openModal({
+    title: 'Annonce à toute la section',
+    icon: 'megaphone',
+    body: html`<div class="form">
+      <div class="field"><label for="p-t">Titre</label><input class="input" id="p-t" name="title" maxlength="140" required></div>
+      <div class="field"><label for="p-b">Message</label><textarea class="textarea" id="p-b" name="body" maxlength="5000"></textarea></div>
+      ${canPin ? html`<label class="check"><input type="checkbox" name="pinned"><span><b>Épingler</b> en haut des annonces</span></label>` : ''}
+      <p class="xsmall faint">L'annonce s'affiche au QG et chaque membre actif reçoit une notification.</p></div>`,
+    submit: 'Publier',
+    onSubmit: async (f, v) => {
+      if (!v.title || v.title.length < 2) throw new Error('Donne un titre à ton annonce.');
+      await q(sb.from('posts').insert({ branch: null, title: v.title, body: v.body || '', pinned: canPin && !!v.pinned }));
+      toast('Annonce publiée : chaque membre a reçu une notification.');
+      if (onDone) await onDone();
+    },
+  });
+}
+
+// ───────── Dates sans heure (« 2026-12-17 ») ─────────
+// Affichées telles quelles, sans décalage de fuseau.
+const sectionTz = () => (state.settings && state.settings.timezone) || 'Europe/Paris';
+export const todayDay = () => new Intl.DateTimeFormat('en-CA', { timeZone: sectionTz() }).format(new Date());
+export function fmtDayShort(s) {
+  if (!s) return '';
+  return new Date(`${s}T12:00:00Z`).toLocaleDateString('fr-FR', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' });
+}
+// « aujourd'hui », « hier », « il y a 5 jours », puis la date
+export function agoDay(s) {
+  if (!s) return '';
+  const n = Math.round((Date.parse(`${todayDay()}T12:00:00Z`) - Date.parse(`${s}T12:00:00Z`)) / 86400000);
+  if (n <= 0) return "aujourd'hui";
+  if (n === 1) return 'hier';
+  if (n < 31) return `il y a ${n} jours`;
+  return `le ${fmtDayShort(s)}`;
 }

@@ -1,11 +1,13 @@
 // Page d'une branche : réservée à ses membres (et à la Gérance).
 import {
-  html, join, attr, rpc, q, sb, state, bind, branchById, inBranch, toast, busy, confirmBox, openModal,
-  fmtDateTime, fmtRel, fmtDuration, hours, money, num, plural, signed, MOVE_KIND,
+  html, join, attr, rpc, q, sb, state, bind, branchById, inBranch, toast, busy, confirmBox, openModal, isGerance,
+  fmtDateTime, fmtRel, fmtDuration, hours, money, num, plural,
 } from '../core.js';
-import { icon, branchEmblem, resArt } from '../icons.js';
-import { who, avatar, expCard, expHandlers, emptyState, stat, dangerMeter, tierBadge, roleLabel, openLaunchModal } from '../ui.js';
-import { requestRow, openHandleModal, openSaleModal, openMoveModal, openPricesModal } from './stock.js';
+import { icon, branchEmblem } from '../icons.js';
+import {
+  who, avatar, expCard, expHandlers, emptyState, stat, dangerMeter, tierBadge, roleLabel, openLaunchModal, openAnnounceModal,
+  branchTag, safeColor, normText, matcher, todayDay, fmtDayShort, agoDay,
+} from '../ui.js';
 import { openReportModal } from './atlas.js';
 
 function lockScreen(b) {
@@ -116,42 +118,227 @@ function vestigesModule(m) {
   </div>`;
 }
 
+// ───────── Rayonnement : mise en avant de l'archéologie, recrutement, relations avec les autres sections ─────────
+const REL_STATUS = {
+  alliee: { label: 'Alliée', many: 'Alliées', badge: 'good', icon: 'shield' },
+  cordiale: { label: 'En bons termes', many: 'En bons termes', badge: 'info', icon: 'check' },
+  neutre: { label: 'Neutre', many: 'Neutres', badge: 'plain', icon: 'dot' },
+  tendue: { label: 'Tendue', many: 'Tendues', badge: 'bad', icon: 'alert' },
+};
+const EV_KIND = {
+  rencontre: { label: 'Rencontre', icon: 'users' },
+  accord: { label: 'Accord', icon: 'scroll' },
+  evenement: { label: 'Événement commun', icon: 'sparkle' },
+  incident: { label: 'Incident', icon: 'alert' },
+};
+const relStatus = (k) => REL_STATUS[k] || REL_STATUS.neutre;
+const evKind = (k) => EV_KIND[k] || EV_KIND.rencontre;
+const signupLink = () => `${location.origin}${location.pathname}#/inscription`;
+
+function eventLine(ev, withActions) {
+  const k = evKind(ev.kind);
+  return html`<li class="rel-ev ev-${ev.kind}">
+    <span class="rel-ev-ic" aria-hidden="true">${icon(k.icon, 'ico-sm')}</span>
+    <div class="grow" style="min-width:0">
+      <div class="rel-ev-h"><b>${k.label}</b><span class="xsmall faint">${fmtDayShort(ev.happened_on)}${ev.author ? ` · ${ev.author.display_name}` : ''}</span></div>
+      <p>${ev.summary}</p>
+    </div>
+    ${withActions && ev.can_edit ? html`<span class="row" style="gap:2px">
+      <button class="btn btn-ghost btn-icon btn-xs" type="button" data-act="ev-edit" data-id="${ev.id}" aria-label="Modifier l'échange">${icon('edit', 'ico-sm')}</button>
+      <button class="btn btn-ghost btn-icon btn-xs" type="button" data-act="ev-del" data-id="${ev.id}" aria-label="Supprimer l'échange">${icon('trash', 'ico-sm')}</button></span>` : ''}
+  </li>`;
+}
+
+function relCard(r) {
+  const st = relStatus(r.status);
+  const last = r.events && r.events[0];
+  return html`<article class="rel-card st-${r.status}" data-rel="${r.id}" data-status="${r.status}" data-hay="${normText(`${r.name} ${r.contact} ${r.notes} ${st.label}`)}">
+    <header><h3><button type="button" class="linkish" data-act="rel-open" data-id="${r.id}">${r.name}</button></h3>
+      <span class="badge ${st.badge}">${icon(st.icon, 'ico-sm')}${st.label}</span></header>
+    ${r.contact ? html`<p class="rel-contact">${icon('user', 'ico-sm')}<span>${r.contact}</span></p>` : ''}
+    ${r.notes ? html`<p class="rel-notes">${r.notes}</p>` : ''}
+    ${last ? html`<ul class="rel-evs">${eventLine(last, false)}</ul>` : html`<p class="xsmall faint rel-none">Aucun échange noté pour le moment.</p>`}
+    <footer>
+      <span class="xsmall faint">${r.last_contact ? `Dernier échange ${agoDay(r.last_contact)}` : 'Jamais contactée'} · ${plural(r.count, 'échange', 'échanges')}</span>
+      <span class="row" style="gap:4px">
+        <button class="btn btn-outline btn-xs" type="button" data-act="ev-add" data-id="${r.id}">${icon('plus', 'ico-sm')}Échange</button>
+        <button class="btn btn-ghost btn-xs" type="button" data-act="rel-open" data-id="${r.id}">${icon('eye', 'ico-sm')}Fiche</button>
+      </span>
+    </footer>
+  </article>`;
+}
+
 function rayonnementModule(m) {
-  return html`<div class="grid g-2">
+  const r = m.recruit || {};
+  const byB = r.by_branch || {};
+  const rel = m.relations || [];
+  const pending = m.pending || [];
+  const arrivals = m.arrivals || [];
+  const anns = m.announcements || [];
+  const maxB = Math.max(1, ...state.branches.map((b) => Number(byB[b.id] || 0)));
+  const counts = Object.fromEntries(Object.keys(REL_STATUS).map((k) => [k, rel.filter((x) => x.status === k).length]));
+  return html`<div class="grid g-main">
     <section class="card">
-      <div class="card-h"><h2>${icon('inbox')}Demandes à traiter</h2>${m.requests.length ? html`<span class="badge warn">${m.requests.length}</span>` : ''}</div>
-      <div class="card-b">${m.requests.length ? html`<ul class="list">${join(m.requests, (r) => requestRow(r, true))}</ul>`
-        : emptyState({ icon: 'check', title: 'Rien en attente', text: 'Les demandes des membres arrivent ici.', small: true })}</div>
+      <div class="card-h"><h2>${icon('user-plus')}Recrutement</h2>
+        ${isGerance() && pending.length ? html`<a class="btn btn-gold btn-sm" href="#/gerance/inscriptions">${icon('check', 'ico-sm')}Valider les inscriptions</a>` : ''}</div>
+      <div class="card-b">
+        <div class="recruit-figs">
+          <div><b class="tnum">${num(r.active)}</b><span>${Number(r.active) > 1 ? 'membres actifs' : 'membre actif'}</span></div>
+          <div><b class="tnum">${num(r.arrivals_30)}</b><span>${Number(r.arrivals_30) > 1 ? 'arrivées' : 'arrivée'} sur 30 jours</span></div>
+          <div class="${Number(r.pending) ? 'hot' : ''}"><b class="tnum">${num(r.pending)}</b><span>en attente de validation</span></div>
+          <div><b class="tnum">${num(r.former)}</b><span>${Number(r.former) > 1 ? 'anciens membres' : 'ancien membre'}</span></div>
+        </div>
+        <h3 class="sub-h">Membres par branche</h3>
+        <ul class="bars">${join(state.branches, (b) => {
+          const n = Number(byB[b.id] || 0);
+          return html`<li style="--c:${safeColor(b.color)}" title="${b.name} : ${plural(n, 'membre', 'membres')}">
+            <span class="bars-l">${b.name}</span><span class="bars-t"><i style="width:${n ? Math.max(3, (n / maxB) * 100).toFixed(1) : 0}%"></i></span><b class="tnum">${num(n)}</b></li>`;
+        })}</ul>
+        <div class="recruit-cols">
+          <div>
+            <h3 class="sub-h">En attente de validation</h3>
+            ${pending.length ? html`<ul class="list">${join(pending, (p) => html`<li>
+                ${who(p, { size: 'sm', link: false, sub: `Inscription ${fmtRel(p.created_at)}` })}<span class="grow"></span>
+                <span class="row-wrap wish-tags">${join(p.wishes || [], (id) => branchTag(id))}</span></li>`)}</ul>
+              ${isGerance() ? '' : html`<p class="xsmall faint mt">La Gérance valide les inscriptions et place chaque recrue dans sa branche.</p>`}`
+            : html`<p class="small faint">Personne n'attend. Donne le lien d'inscription aux recrues.</p>`}
+          </div>
+          <div>
+            <h3 class="sub-h">Arrivées récentes</h3>
+            ${arrivals.length ? html`<ul class="list">${join(arrivals.slice(0, 6), (p) => html`<li>${who(p, { size: 'sm', sub: `Arrivée ${fmtRel(p.joined_at)}` })}</li>`)}</ul>`
+              : html`<p class="small faint">Aucune arrivée ces deux derniers mois.</p>`}
+          </div>
+        </div>
+      </div>
     </section>
-    <section class="card">
-      <div class="card-h"><h2>${icon('alert')}Stock bas</h2><span class="xsmall faint">Seuil : ${num(m.alert)}</span></div>
-      <div class="card-b">${m.low_stock.length ? html`<ul class="list">${join(m.low_stock, (r) => html`<li>
-          ${resArt(r.icon)}<b class="grow">${r.name}</b>
-          <span class="badge ${r.quantity ? 'warn' : 'bad'}">${r.quantity ? `${num(r.quantity)} restant${r.quantity > 1 ? 's' : ''}` : 'Épuisé'}</span>
-        </li>`)}</ul>`
-        : emptyState({ icon: 'crate', title: 'Stock correct', text: "Aucune ressource sous le seuil d'alerte.", small: true })}</div>
-    </section>
-    <section class="card">
-      <div class="card-h"><h2>${icon('activity')}Derniers mouvements</h2><a class="link" href="#/entrepot">Entrepôt ${icon('chev-r', 'ico-sm')}</a></div>
-      <div class="card-b">${m.movements.length ? html`<ul class="list">${join(m.movements.slice(0, 8), (x) => html`<li>
-          ${resArt(x.icon)}
-          <div class="grow" style="min-width:0"><b>${x.resource}</b><div class="xsmall faint">${MOVE_KIND[x.kind] || x.kind} · ${x.actor ? x.actor.display_name : 'Système'} · ${fmtRel(x.created_at)}</div></div>
-          <b class="tnum ${x.delta > 0 ? 'amount-pos' : 'amount-neg'}">${signed(x.delta)}</b>
-        </li>`)}</ul>`
-        : emptyState({ icon: 'crate', text: 'Aucun mouvement pour le moment.', small: true })}</div>
-    </section>
-    <section class="card">
-      <div class="card-h"><h2>${icon('receipt')}Dernières ventes</h2><a class="link" href="#/tresorerie">Trésorerie ${icon('chev-r', 'ico-sm')}</a></div>
-      <div class="card-b">${m.sales.length ? html`<ul class="list">${join(m.sales, (s) => html`<li${attr(s.cancelled_at, 'class', 'faint')}>
-          <span class="pill-num">n°${s.num}</span>
-          <div class="grow" style="min-width:0"><b>${s.buyer || 'Acheteur non précisé'}</b><div class="xsmall faint">${fmtDateTime(s.created_at)}${s.from_stock === false ? ' · hors entrepôt' : ''}${s.discount_pct ? ` · remise de ${s.discount_pct} % (${s.discount_reason})` : ''}${s.cancelled_at ? ' · annulée' : ''}</div>
-            ${s.items && s.items.length ? html`<div class="xsmall muted" style="margin-top:3px">${s.items.map((it) => `${num(it.quantity)} × ${it.name}`).join(', ')}</div>` : ''}</div>
-          <b class="tnum${s.cancelled_at ? ' strike' : ' amount-pos'}">${money(s.total)}</b>
-        </li>`)}</ul>`
-        : emptyState({ icon: 'receipt', text: 'Aucune vente enregistrée.', small: true,
-          action: html`<button class="btn btn-gold btn-sm" data-act="sell">${icon('receipt', 'ico-sm')}Nouvelle vente</button>` })}</div>
-    </section>
-  </div>`;
+    <div class="stack-lg">
+      <section class="card invite-card">
+        <div class="card-h"><h2>${icon('link')}Lien d'inscription</h2></div>
+        <div class="card-b">
+          <p class="small muted">À donner aux recrues : il ouvre directement le formulaire d'inscription. La Gérance valide ensuite le compte.</p>
+          <div class="copy-line"><input class="input" readonly value="${signupLink()}" data-invite aria-label="Lien d'inscription">
+            <button class="btn btn-outline btn-sm" type="button" data-act="copy-invite">${icon('copy', 'ico-sm')}Copier</button></div>
+        </div>
+      </section>
+      <section class="card">
+        <div class="card-h"><h2>${icon('megaphone')}Mise en avant</h2>
+          <button class="btn btn-gold btn-sm" type="button" data-act="announce">${icon('plus', 'ico-sm')}Annonce</button></div>
+        <div class="card-b">
+          ${anns.length ? html`<ul class="list">${join(anns, (a) => html`<li><span class="grow" style="min-width:0">
+              <b>${a.pinned ? html`<span class="gold">${icon('pinned', 'ico-sm')}</span> ` : ''}${a.title}</b>
+              <span class="xsmall faint" style="display:block">${a.author ? a.author.display_name : 'Auteur supprimé'} · ${fmtRel(a.created_at)}</span></span></li>`)}</ul>`
+            : emptyState({ icon: 'megaphone', text: 'Aucune annonce pour le moment. Raconte une découverte, présente une expédition à venir ou lance un appel aux recrues.', small: true })}
+          <p class="xsmall faint mt">Une annonce s'affiche au QG et chaque membre reçoit une notification.</p>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <section class="card mt-lg relations">
+    <div class="card-h wrap"><h2>${icon('globe')}Carnet des relations</h2>
+      <span class="row" style="gap:8px">${rel.length ? html`<span class="pill-num">${rel.length}</span>` : ''}
+        <button class="btn btn-gold btn-sm" type="button" data-act="rel-add">${icon('plus', 'ico-sm')}Ajouter une section</button></span></div>
+    <div class="card-b">
+      ${rel.length ? html`
+        <div class="toolbar">
+          <div class="seg" role="group" aria-label="Filtrer par relation">
+            <button class="on" type="button" data-act="rel-filter" data-f="tous">Toutes <span class="n">${rel.length}</span></button>
+            ${join(Object.entries(REL_STATUS), ([k, v]) => html`<button type="button" data-act="rel-filter" data-f="${k}"${attr(!counts[k], 'disabled')}>${v.many} <span class="n">${counts[k]}</span></button>`)}
+          </div>
+          <label class="search"><span class="sr-only">Chercher une section</span>${icon('search')}<input class="input" type="search" placeholder="Chercher une section" data-input="rel-q"></label>
+        </div>
+        <div class="rel-grid">${join(rel, relCard)}</div>
+        <div data-rel-none hidden>${emptyState({ icon: 'search', text: 'Aucune section ne correspond.', small: true })}</div>`
+      : emptyState({ icon: 'globe', title: 'Carnet vide', text: "Note ici les sections extérieures à l'archéologie avec qui Rayonnement est en contact : qui voir, où en est la relation, ce qui a été convenu.",
+        action: html`<button class="btn btn-gold" type="button" data-act="rel-add">${icon('plus')}Ajouter une section</button>` })}
+    </div>
+  </section>`;
+}
+
+function openRelationModal(r, onDone) {
+  openModal({
+    title: r ? `Modifier ${r.name}` : 'Ajouter une section',
+    icon: 'globe',
+    body: html`<div class="form">
+      <div class="field"><label for="rel-n">Section</label><input class="input" id="rel-n" name="name" maxlength="80" required value="${r ? r.name : ''}" placeholder="Ex. Section médicale"></div>
+      <div class="field"><label for="rel-c">Contact</label><input class="input" id="rel-c" name="contact" maxlength="120" value="${r ? r.contact : ''}" placeholder="Qui voir dans cette section"></div>
+      <div class="field"><span class="label">Relation</span>
+        <div class="choice-grid four">${join(Object.entries(REL_STATUS), ([k, v]) => html`<label class="choice st-${k}"><input type="radio" name="status" value="${k}"${attr((r ? r.status : 'neutre') === k, 'checked')}>
+          <span class="c-title">${icon(v.icon, 'ico-sm')} ${v.label}</span></label>`)}</div></div>
+      <div class="field"><label for="rel-t">Notes</label><textarea class="textarea" id="rel-t" name="notes" maxlength="3000" placeholder="Ce que fait cette section, ce qu'on peut lui demander, ce qu'il faut savoir">${r ? r.notes : ''}</textarea></div>
+    </div>`,
+    submit: r ? 'Enregistrer' : 'Ajouter au carnet',
+    onSubmit: async (f, v) => {
+      if (!v.name || v.name.trim().length < 2) throw new Error('Donne le nom de la section.');
+      await rpc('save_relation', { p_id: r ? r.id : null, p_name: v.name.trim(), p_contact: v.contact || '', p_status: v.status || 'neutre', p_notes: v.notes || '' });
+      toast(r ? 'Fiche mise à jour.' : 'Section ajoutée au carnet.');
+      await onDone();
+    },
+  });
+}
+
+function openEventModal(r, ev, onDone) {
+  const today = todayDay();
+  openModal({
+    title: ev ? "Modifier l'échange" : `Échange avec ${r.name}`,
+    icon: 'scroll',
+    body: html`<div class="form">
+      <div class="field"><span class="label">Type</span>
+        <div class="choice-grid four">${join(Object.entries(EV_KIND), ([k, v]) => html`<label class="choice ev-${k}"><input type="radio" name="kind" value="${k}"${attr((ev ? ev.kind : 'rencontre') === k, 'checked')}>
+          <span class="c-title">${icon(v.icon, 'ico-sm')} ${v.label}</span></label>`)}</div></div>
+      <div class="field"><label for="ev-d">Date</label><input class="input" id="ev-d" type="date" name="date" required max="${today}" value="${ev ? ev.happened_on : today}"></div>
+      <div class="field"><label for="ev-s">Ce qui s'est passé</label><textarea class="textarea" id="ev-s" name="summary" maxlength="1000" required placeholder="Ex. Accord pour soigner les blessés des expéditions contre des plantes rares">${ev ? ev.summary : ''}</textarea></div>
+      <p class="xsmall faint">Un rendez-vous à venir se note dans le planning.</p>
+    </div>`,
+    submit: ev ? 'Enregistrer' : "Noter l'échange",
+    onSubmit: async (f, v) => {
+      if (!v.summary || v.summary.trim().length < 2) throw new Error("Raconte l'échange en quelques mots.");
+      await rpc('save_relation_event', { p_id: ev ? ev.id : null, p_relation: r.id, p_kind: v.kind || 'rencontre', p_date: v.date || today, p_summary: v.summary.trim() });
+      toast(ev ? 'Échange mis à jour.' : 'Échange noté.');
+      await onDone();
+    },
+  });
+}
+
+function openRelationSheet(r, handlers) {
+  const st = relStatus(r.status);
+  openModal({
+    title: r.name,
+    icon: 'globe',
+    wide: true,
+    body: html`<div class="rel-sheet">
+      <div class="row-wrap" style="gap:8px">
+        <span class="badge ${st.badge}">${icon(st.icon, 'ico-sm')}${st.label}</span>
+        ${r.contact ? html`<span class="badge plain">${icon('user', 'ico-sm')}${r.contact}</span>` : ''}
+        <span class="badge plain">${icon('clock', 'ico-sm')}${r.last_contact ? `Dernier échange ${agoDay(r.last_contact)}` : 'Jamais contactée'}</span>
+      </div>
+      ${r.notes ? html`<p class="rel-sheet-notes">${r.notes}</p>` : ''}
+      <h3 class="sub-h">${plural(r.count, 'échange', 'échanges')}</h3>
+      ${r.events && r.events.length ? html`<ul class="rel-evs timeline">${join(r.events, (ev) => eventLine(ev, true))}</ul>
+        ${r.count > r.events.length ? html`<p class="xsmall faint">Les ${num(r.events.length)} échanges les plus récents sont affichés.</p>` : ''}`
+        : emptyState({ icon: 'scroll', text: 'Aucun échange noté pour le moment.', small: true })}
+      ${r.updated_by ? html`<p class="xsmall faint mt">Fiche modifiée par ${r.updated_by.display_name} ${fmtRel(r.updated_at)}.</p>` : ''}
+    </div>`,
+    footLeft: html`<span class="row-wrap" style="gap:6px">
+      <button class="btn btn-ghost btn-sm" type="button" data-sheet="edit">${icon('edit', 'ico-sm')}Modifier</button>
+      ${r.can_delete ? html`<button class="btn btn-ghost btn-sm" type="button" data-sheet="del">${icon('trash', 'ico-sm')}Retirer</button>` : ''}</span>`,
+    submit: 'Noter un échange',
+    onMount: (dlg, { close }) => {
+      dlg.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-sheet], [data-act="ev-edit"], [data-act="ev-del"]');
+        if (!b) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const ev = b.dataset.id ? r.events.find((x) => x.id === b.dataset.id) : null;
+        close();
+        if (b.dataset.sheet === 'edit') handlers.edit(r);
+        else if (b.dataset.sheet === 'del') handlers.del(r);
+        else if (b.dataset.act === 'ev-edit') handlers.evEdit(r, ev);
+        else handlers.evDel(r, ev);
+      });
+    },
+    onSubmit: async () => { setTimeout(() => handlers.evAdd(r), 0); },
+  });
 }
 
 function explorationModule(m) {
@@ -190,7 +377,7 @@ function explorationModule(m) {
 const MODULE_TITLE = {
   arcanes: 'Les fouilles',
   vestiges: 'La mémoire',
-  rayonnement: 'La logistique',
+  rayonnement: 'Recrutement et relations',
   exploration: 'Les éclaireurs',
 };
 
@@ -232,11 +419,7 @@ export async function render(ctx) {
       ${stat({ label: 'Butin rapporté', icon: 'coins', value: money(s.loot_value), sub: 'Expéditions de la branche' })}
     </div>
 
-    <div class="kicker-line mt-lg"><h2>${MODULE_TITLE[id]}</h2>
-      ${id === 'rayonnement' ? html`<div class="row" style="gap:8px;order:2"><button class="btn btn-gold btn-sm" data-act="sell">${icon('receipt', 'ico-sm')}Nouvelle vente</button>
-        <button class="btn btn-outline btn-sm" data-act="prices">${icon('coins', 'ico-sm')}Prix</button>
-        <button class="btn btn-outline btn-sm" data-act="move">${icon('crate', 'ico-sm')}Mouvement</button></div>` : ''}
-    </div>
+    <div class="kicker-line mt-lg"><h2>${MODULE_TITLE[id]}</h2></div>
     ${id === 'arcanes' ? arcanesModule(m) : id === 'vestiges' ? vestigesModule(m) : id === 'rayonnement' ? rayonnementModule(m) : explorationModule(m)}
 
     <div class="grid g-main mt-lg">
@@ -275,10 +458,42 @@ export async function render(ctx) {
     </div>`);
 
   const refresh = ctx.refresh;
-  let stock = null;
-  const loadStock = async () => {
-    if (!stock) stock = (await rpc('get_stock')).resources.filter((r) => r.active);
-    return stock;
+  const rels = m.relations || [];
+  const findRel = (rid) => rels.find((r) => r.id === rid);
+  const findEv = (eid) => {
+    for (const r of rels) { const ev = (r.events || []).find((x) => x.id === eid); if (ev) return { r, ev }; }
+    return {};
+  };
+  const relHandlers = {
+    edit: (r) => openRelationModal(r, refresh),
+    evAdd: (r) => openEventModal(r, null, refresh),
+    evEdit: (r, ev) => openEventModal(r, ev, refresh),
+    del: async (r) => {
+      if (!(await confirmBox({ title: `Retirer ${r.name} du carnet ?`, text: 'Sa fiche et tous ses échanges seront supprimés.', confirm: 'Retirer', danger: true }))) return;
+      await rpc('delete_relation', { p_id: r.id });
+      toast('Section retirée du carnet.');
+      await refresh();
+    },
+    evDel: async (r, ev) => {
+      if (!(await confirmBox({ title: "Supprimer l'échange ?", text: `« ${ev.summary.slice(0, 80)}${ev.summary.length > 80 ? '…' : ''} » sera retiré de la fiche de ${r.name}.`, confirm: 'Supprimer', danger: true }))) return;
+      await rpc('delete_relation_event', { p_id: ev.id });
+      toast('Échange supprimé.');
+      await refresh();
+    },
+  };
+  let relFilter = 'tous';
+  let relQ = '';
+  const applyRel = () => {
+    const grid = ctx.root.querySelector('.rel-grid');
+    if (!grid) return;
+    const ok = matcher(relQ);
+    let shown = 0;
+    grid.querySelectorAll('[data-rel]').forEach((c) => {
+      const vis = (relFilter === 'tous' || c.dataset.status === relFilter) && ok(c.dataset.hay);
+      c.hidden = !vis;
+      if (vis) shown += 1;
+    });
+    ctx.root.querySelector('[data-rel-none]').hidden = shown > 0;
   };
   const findPost = (pid) => d.posts.find((p) => p.id === pid);
   const reports = m.reports || [];
@@ -299,14 +514,29 @@ export async function render(ctx) {
       await busy(el, async () => { await q(sb.from('posts').delete().eq('id', el.dataset.id)); await refresh(); }, 'Message supprimé.');
     },
     // Rayonnement
-    sell: (el) => busy(el, async () => openSaleModal(await loadStock(), refresh)),
-    move: (el) => busy(el, async () => openMoveModal(await loadStock(), refresh)),
-    prices: (el) => busy(el, async () => openPricesModal(await loadStock(), refresh)),
-    handle: (el) => openHandleModal(m.requests.find((r) => r.id === el.dataset.id), refresh),
-    'req-del': async (el) => {
-      if (!(await confirmBox({ title: 'Supprimer la demande ?', text: 'Elle sera retirée de la liste.', confirm: 'Supprimer', danger: true }))) return;
-      await busy(el, async () => { await q(sb.from('supply_requests').delete().eq('id', el.dataset.id)); await refresh(); }, 'Demande supprimée.');
+    announce: () => openAnnounceModal({ canPin: isGerance() || (state.me.role === 'chef' && state.me.branch === 'rayonnement'), onDone: refresh }),
+    'copy-invite': async (el) => {
+      const input = ctx.root.querySelector('[data-invite]');
+      try {
+        await navigator.clipboard.writeText(input.value);
+        toast("Lien d'inscription copié.");
+      } catch {
+        input.focus();
+        input.select();
+        toast('Lien sélectionné : copie-le avec Ctrl+C ou un appui long.');
+      }
     },
+    'rel-add': () => openRelationModal(null, refresh),
+    'rel-open': (el) => openRelationSheet(findRel(el.dataset.id), relHandlers),
+    'ev-add': (el) => openEventModal(findRel(el.dataset.id), null, refresh),
+    'ev-edit': (el) => { const { r, ev } = findEv(el.dataset.id); if (ev) openEventModal(r, ev, refresh); },
+    'ev-del': (el) => { const { r, ev } = findEv(el.dataset.id); if (ev) relHandlers.evDel(r, ev); },
+    'rel-filter': (el) => {
+      relFilter = el.dataset.f;
+      el.parentElement.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === el));
+      applyRel();
+    },
+    'rel-q': (el) => { relQ = el.value; applyRel(); },
     // Exploration
     'more-missing': (el) => { el.closest('.card-b').querySelectorAll('li[hidden]').forEach((li) => { li.hidden = false; }); el.remove(); },
     report: (el) => openReportModal(m.locations, el.dataset.id || null, refresh),
