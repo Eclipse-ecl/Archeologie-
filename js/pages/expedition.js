@@ -199,6 +199,12 @@ export async function render(ctx) {
   const pct = info.share_pct != null ? Number(info.share_pct) : Number(rules[`share_${e.tier}`]) || 0;
   const value = info.loot_value != null ? Number(info.loot_value) : lootValue;
   const pool = info.pool != null ? Number(info.pool) : Math.round((value * pct) / 100);
+  const hasEco = info.economy_pct != null;
+  const ePct = hasEco ? Number(info.economy_pct) : 0;
+  const econ = info.economy != null ? Number(info.economy) : 0;
+  const ecoNote = info.economy_paid ? `Part de l'économie versée avec la paie n°${info.economy_payroll}.`
+    : e.status === 'cloturee' ? "Part de l'économie versée avec la prochaine paie."
+      : "Part de l'économie versée avec la paie qui suit la clôture.";
   const payCard = !data.pay_info ? html`<section class="card">
     <div class="card-h"><h2>${icon('wallet')}Salaires</h2></div>
     <div class="card-b"><div class="notice warn">${icon('alert')}<div>La base n'est pas à jour : la Gérance doit relancer le script d'installation dans Supabase (SQL Editor, puis Run) pour ce calcul.</div></div></div>
@@ -207,11 +213,12 @@ export async function render(ctx) {
     <div class="card-b">
       ${returned ? html`<dl class="kv">
         <dt>Valeur du butin</dt><dd>${money(value)}</dd>
-        <dt>Part des participants</dt><dd>${num(pct)} %</dd>
-        <dt>À partager</dt><dd>${money(pool)}</dd>
-        <dt>Reste à la section</dt><dd>${money(value - pool)}</dd>
-      </dl>` : html`<dl class="kv"><dt>Part des participants</dt><dd>${num(pct)} % du butin</dd></dl>
-      <p class="small muted mt">Au retour, ${num(pct)} % de la valeur du butin rapporté, aux prix de l'entrepôt, est partagé entre les présents. Le reste revient à la section.</p>`}
+        <dt>Aux participants (${num(pct)} %)</dt><dd>${money(pool)}</dd>
+        ${hasEco ? html`<dt>À l'économie (${num(ePct)} %)</dt><dd>${money(econ)}</dd>` : ''}
+        <dt>Reste à la section</dt><dd>${money(value - pool - econ)}</dd>
+      </dl>
+      ${value && hasEco ? html`<p class="xsmall faint mt">${ecoNote}</p>` : ''}` : html`<dl class="kv"><dt>Aux participants</dt><dd>${num(pct)} % du butin</dd>${hasEco ? html`<dt>À l'économie</dt><dd>${num(ePct)} % du butin</dd>` : ''}</dl>
+      <p class="small muted mt">Au retour, ${num(pct)} % de la valeur du butin rapporté, aux prix de l'entrepôt, est partagé entre les présents et ${num(ePct)} % va à l'économie. La section garde le reste.</p>`}
       <p class="xsmall faint mt">Partage selon l'avis du chef d'expédition (de ${num(rules.rate_1)} à ${num(rules.rate_5)} %), avec + ${num(rules.leader_bonus_pct)} % pour le chef d'expédition. Un absent ne touche rien.</p>
       ${returned && !value ? html`<div class="notice mt">${icon('chest')}<div>Pas de butin à revendre : cette expédition ne verse pas de salaire.</div></div>` : ''}
       ${mine && mine.pay != null && returned ? html`<div class="divider"></div><div class="between"><span class="muted">Ta part ${mine.paid ? '(payée)' : 'prévue'}</span><span class="pay" style="font-size:18px">${money(mine.pay)}</span></div>` : ''}

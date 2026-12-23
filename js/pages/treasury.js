@@ -53,14 +53,13 @@ export async function render(ctx) {
     return { label: MONTHS[mo - 1], full: `${MONTHS[mo - 1]} ${y}`, values: { income: Number(m.income), outcome: Number(m.outcome) } };
   });
   const hasFlow = rows.some((r) => r.values.income || r.values.outcome);
-  const freeCash = Math.max(0, Number(d.balance) - Number(d.reserve));
 
   ctx.root.innerHTML = String(html`
     ${pageHead({
       icon: 'coins',
       eyebrow: 'Finances',
       title: 'Trésorerie',
-      desc: "La section vend ses ressources pour payer les salaires. Ce qui reste après la paie est versé à l'économie.",
+      desc: "La section vend ses ressources pour payer les salaires et la part de l'économie. Le reste est gardé dans son coffre.",
       actions: html`${d.can_sell ? html`<button class="btn btn-gold" data-act="sell">${icon('receipt')}Nouvelle vente</button>` : ''}
         ${d.can_manage ? html`<a class="btn btn-outline" href="#/gerance/paie">${icon('wallet')}Préparer la paie</a>
           <button class="btn btn-ghost" data-act="op">${icon('coins')}Opération</button>` : ''}`,
@@ -69,7 +68,7 @@ export async function render(ctx) {
       <section class="vault">
         <div class="lbl">Solde de la section</div>
         <div class="big">${num(d.balance)}<small>${currency()}</small></div>
-        <p class="muted mt">${Number(d.reserve) ? `Réserve gardée après chaque paie : ${money(d.reserve)}. Disponible au-delà : ${money(freeCash)}.` : "Aucune réserve : après chaque paie, tout le reste part à l'économie."}</p>
+        <p class="muted mt">${d.economy_pct != null ? `À chaque paie, ${num(d.economy_pct)} % de la valeur du butin des expéditions clôturées va à l'économie.${Number(d.economy_due) ? ` Prochaine paie : ${money(d.economy_due)}.` : ''}` : ''}</p>
         <dl class="flow">
           <div><dt>Ventes encaissées</dt><dd>${money(t.sales)}</dd></div>
           <div><dt>Salaires versés</dt><dd>${money(t.salaries)}</dd></div>

@@ -132,7 +132,7 @@ function chronicleCard(c) {
 export async function render(ctx) {
   const d = await rpc('get_dashboard');
   const me = state.me;
-  const reserve = Number(d.reserve || 0);
+  const ecoDue = Number(d.economy_due || 0);
   const lowCount = (d.stock || []).filter((r) => lowAlertOn(r) && r.quantity <= (state.settings?.stock_alert ?? 10)).length;
   // Entrepôt du QG : ce qui est en stock, les plus grosses valeurs d'abord
   const inStock = (d.stock || []).filter((r) => r.quantity > 0)
@@ -157,7 +157,7 @@ export async function render(ctx) {
     ${dailyBlock(d)}
     ${alerts(d)}
     <div class="grid g-4 mt-lg">
-      ${stat({ label: 'Trésorerie', icon: 'coins', value: money(d.balance), sub: reserve ? `Dont ${money(reserve)} gardés en réserve` : 'Solde de la section' })}
+      ${stat({ label: 'Trésorerie', icon: 'coins', value: money(d.balance), sub: ecoDue ? `Dont ${money(ecoDue)} pour l'économie à la prochaine paie` : 'Coffre de la section' })}
       ${stat({ label: 'Entrepôt', icon: 'crate', value: money(d.stock_value), sub: lowCount ? `${plural(lowCount, 'ressource presque épuisée', 'ressources presque épuisées')}` : 'Valeur au prix de vente' })}
       ${stat({ label: 'Ventes du mois', icon: 'receipt', value: money(d.month_sales), sub: 'Encaissées dans la trésorerie' })}
       ${stat({ label: 'Mon mois', icon: 'locker', value: plural(d.my.month, 'expédition', 'expéditions'), sub: d.my.unpaid ? `Salaire en attente : ${money(d.my.unpaid)}` : 'Sur les 30 derniers jours' })}

@@ -67,6 +67,7 @@ const roleEdits = new Map();
 // part du rang × valeur du butin, partagée selon le poids de chacun (avis × bonus du chef d'expédition).
 export const sharePct = (s, tier) => Number(tier === 'majeure' ? s.share_majeure : tier === 'legendaire' ? s.share_legendaire : s.share_mineure) || 0;
 export const rateFor = (s, rating) => (Number(s[`rate_${rating || 3}`]) || 0) / 100;
+export const economyPct = (s, tier) => Math.max(0, Math.min(Number(s.economy_pct) || 0, 100 - sharePct(s, tier)));
 
 function detailsList(details) {
   if (!details || !details.length) return html`<p class="xsmall faint">Aucune participation : prime libre.</p>`;
@@ -75,6 +76,14 @@ function detailsList(details) {
       <div class="xsmall faint row-wrap" style="gap:6px">${tierBadge(x.tier)}${x.loot_value != null ? html`<span>Butin ${money(x.loot_value)}${x.share_pct != null ? ` · ${num(x.share_pct)} %` : ''}</span>` : ''}${x.minutes != null ? html`<span>${fmtDuration(x.minutes)}</span>` : ''}
         ${x.chest ? html`<span class="gold">Coffre</span>` : ''}${x.leader ? html`<span>Chef d'expédition</span>` : ''}
         ${x.absent ? html`<span class="warn-text">Absent</span>` : x.rating ? stars(x.rating) : html`<span>Sans avis</span>`}</div></div>
+    <b class="tnum nowrap">${money(x.amount)}</b></li>`)}</ul>`;
+}
+
+// Expéditions dont la part va (ou est allée) à l'économie
+function economyList(list) {
+  return html`<ul class="list pay-details">${join(list, (x) => html`<li>
+    <div class="grow" style="min-width:0"><a class="small" href="#/expedition/${x.id}"><b>n°${x.num}</b> ${x.title}</a>
+      <div class="xsmall faint row-wrap" style="gap:6px">${tierBadge(x.tier)}${x.loot_value != null ? html`<span>Butin ${money(x.loot_value)} · ${num(x.pct)} %</span>` : ''}</div></div>
     <b class="tnum nowrap">${money(x.amount)}</b></li>`)}</ul>`;
 }
 
@@ -232,16 +241,18 @@ async function payTab(ctx) {
   const payId = ctx.query.get('paie');
   if (payId) return payrollDetail(ctx, payId);
   const [pv, tr] = await Promise.all([rpc('get_payroll_preview'), rpc('get_treasury')]);
-  const s = pv.settings;
   const lines = pv.lines.map((l) => ({ ...l, amount: Number(l.computed) || 0, include: true }));
   const history = tr.payrolls || [];
+  const eco = pv.economy || { pct: 0, total: 0, expeditions: [] };
+  const ecoList = eco.expeditions.filter((x) => Number(x.amount) > 0);
   const view = html`
     <div class="grid g-4">
-      ${stat({ label: 'Salaires calculés', icon: 'wallet', value: money(pv.total), sub: plural(lines.length, 'membre', 'membres') })}
-      ${stat({ label: 'Expéditions à payer', icon: 'compass', value: num(pv.expeditions), sub: 'Clôturées, pas encore payées' })}
-      ${stat({ label: 'Trésorerie', icon: 'coins', value: money(pv.balance), sub: `Réserve : ${money(s.treasury_reserve)}` })}
+      ${stat({ label: 'Salaires calculés', icon: 'wallet', value: money(pv.total), sub: `${plural(lines.length, 'membre', 'membres')} · ${plural(pv.expeditions, 'expédition', 'expéditions')}` })}
+      ${stat({ label: "Part de l'économie", icon: 'scale', value: money(eco.total), sub: `${num(eco.pct)} % du butin des expéditions clôturées` })}
+      ${stat({ label: 'Trésorerie', icon: 'coins', value: money(pv.balance), sub: 'Coffre de la section' })}
       ${stat({ label: 'En attente de clôture', icon: 'hourglass', value: num(pv.waiting), sub: 'Expéditions rentrées' })}
     </div>
+    ${!pv.economy ? html`<div class="notice warn mt">${icon('alert')}<div>La base n'est pas à jour : relance le script d'installation dans Supabase (SQL Editor, puis Run) pour calculer la part de l'économie.</div></div>` : ''}
     ${pv.waiting ? html`<div class="notice warn mt">${icon('alert')}<div>${plural(pv.waiting, 'expédition est rentrée', 'expéditions sont rentrées')} sans être clôturée. Ses participants entreront dans la paie après la clôture. <a class="gold" href="#/expeditions?f=retour">Voir</a></div></div>` : ''}
     <div class="grid g-main mt-lg">
       <section class="card">
@@ -252,14 +263,16 @@ async function payTab(ctx) {
         <div class="card-h"><h2>${icon('scale')}Bilan</h2></div>
         <div class="card-b stack">
           <div class="sim">
-            <div class="line"><span>Salaires versés</span><b data-sum="total"></b></div>
             <div class="line"><span>Trésorerie actuelle</span><b>${money(pv.balance)}</b></div>
-            <div class="line"><span>Après les salaires</span><b data-sum="after"></b></div>
-            <div class="line"><span>Réserve gardée</span><b>${money(s.treasury_reserve)}</b></div>
-            <div class="line"><span>Versé à l'économie</span><b data-sum="econ"></b></div>
-            <div class="line total"><span>Solde final</span><b data-sum="final"></b></div>
+            <div class="line"><span>Salaires versés</span><b data-sum="total"></b></div>
+            <div class="line"><span>Part de l'économie</span><b data-sum="econ"></b></div>
+            <div class="line total"><span>Reste dans le coffre</span><b data-sum="final"></b></div>
           </div>
-          <label class="check"><input type="checkbox" data-change="recalc" data-econ checked><span><b>Verser le surplus à l'économie</b><br>Tout ce qui dépasse la réserve part à l'économie avec la paie.</span></label>
+          <div class="field"><label for="pay-e">Part versée à l'économie</label>
+            <div class="input-group"><input class="input num" id="pay-e" type="number" min="0" step="1" inputmode="numeric" value="${Number(eco.total) || 0}" data-input="recalc" data-econ><span class="addon">${currency()}</span></div>
+            <span class="hint">${num(eco.pct)} % de la valeur du butin des expéditions clôturées depuis la dernière paie. Tu peux corriger le montant. La section garde le reste.</span></div>
+          ${ecoList.length ? html`<details class="fold"><summary>${plural(ecoList.length, 'expédition compte', 'expéditions comptent')} pour l'économie<span class="chev">${icon('chev-r', 'ico-sm')}</span></summary>
+            <div class="fold-b">${economyList(ecoList)}</div></details>` : ''}
           <div class="notice bad" data-short hidden>${icon('alert')}<div data-short-text></div></div>
           <div class="field"><label for="pay-l">Libellé</label><input class="input" id="pay-l" maxlength="120" value="Paie du ${fmtDate(new Date())}"></div>
           <div class="field"><label for="pay-n">Note (facultatif)</label><textarea class="textarea" id="pay-n" maxlength="1000" style="min-height:70px"></textarea></div>
@@ -282,7 +295,7 @@ async function payTab(ctx) {
   ctx.root.querySelector('[data-tab]').innerHTML = String(view);
   const box = ctx.root.querySelector('[data-lines]');
   const sumEl = (k) => ctx.root.querySelector(`[data-sum="${k}"]`);
-  const econBox = ctx.root.querySelector('[data-econ]');
+  const econInput = ctx.root.querySelector('[data-econ]');
   const shortBox = ctx.root.querySelector('[data-short]');
   const validateBtn = ctx.root.querySelector('[data-act="validate"]');
 
@@ -302,18 +315,17 @@ async function payTab(ctx) {
   };
   const recalc = () => {
     const total = lines.filter((l) => l.include).reduce((a, l) => a + Math.max(0, Math.round(Number(l.amount) || 0)), 0);
-    const after = pv.balance - total;
-    const econ = econBox.checked ? Math.max(0, after - Number(s.treasury_reserve)) : 0;
+    const econ = Math.max(0, Math.round(Number(econInput.value) || 0));
+    const rest = pv.balance - total - econ;
     sumEl('total').textContent = money(total);
-    sumEl('after').textContent = money(after);
     sumEl('econ').textContent = money(econ);
-    sumEl('final').textContent = money(after - econ);
-    const short = total > pv.balance;
+    sumEl('final').textContent = money(rest);
+    const short = rest < 0;
     shortBox.hidden = !short;
-    if (short) shortBox.querySelector('[data-short-text]').textContent = `Fonds insuffisants : il manque ${money(total - pv.balance)}. Vends des ressources avant de payer.`;
+    if (short) shortBox.querySelector('[data-short-text]').textContent = `Fonds insuffisants : il manque ${money(-rest)} pour payer les salaires et la part de l'économie. Vends des ressources avant de payer.`;
     const count = lines.filter((l) => l.include).length;
-    validateBtn.disabled = short || !count;
-    return { total, econ, count };
+    validateBtn.disabled = short || (!count && !econ);
+    return { total, econ, rest, count };
   };
   drawLines();
 
@@ -343,11 +355,11 @@ async function payTab(ctx) {
       });
     },
     validate: async (btn) => {
-      const { total, econ, count } = recalc();
+      const { total, econ, rest, count } = recalc();
       const ok = await confirmBox({
         title: 'Valider la paie ?',
         icon: 'wallet',
-        text: `${plural(count, 'membre reçoit', 'membres reçoivent')} ${money(total)} au total${econ ? `, et ${money(econ)} partent à l'économie` : ''}. Les participations passent en « payé » dans les casiers. Une paie validée ne s'annule pas.`,
+        text: `${count ? `${plural(count, 'membre reçoit', 'membres reçoivent')} ${money(total)} au total` : 'Aucun salaire'}${econ ? `, et ${money(econ)} vont à l'économie` : ''}. Il reste ${money(rest)} dans le coffre de la section. Les participations passent en « payé » dans les casiers. Une paie validée ne s'annule pas.`,
         confirm: 'Valider',
       });
       if (!ok) return;
@@ -356,7 +368,8 @@ async function payTab(ctx) {
           p_lines: lines.filter((l) => l.include).map((l) => ({ user_id: l.id, amount: Math.max(0, Math.round(Number(l.amount) || 0)) })),
           p_label: ctx.root.querySelector('#pay-l').value.trim(),
           p_note: ctx.root.querySelector('#pay-n').value.trim(),
-          p_economy: econBox.checked,
+          p_economy_amount: recalc().econ,
+          p_economy_expeditions: eco.expeditions.map((x) => x.id),
         });
         toast('Paie validée : chaque membre a été prévenu.');
         go(`#/gerance/paie?paie=${id}`);
@@ -393,9 +406,11 @@ async function payrollDetail(ctx, id) {
           <dl class="kv">
             <dt>Trésorerie avant</dt><dd>${money(p.balance_before)}</dd>
             <dt>Salaires</dt><dd class="amount-neg">${signed(-p.total_salaries)}</dd>
-            <dt>Économie</dt><dd class="amount-neg">${signed(-p.economy_amount)}</dd>
+            <dt>Part de l'économie</dt><dd class="amount-neg">${signed(-p.economy_amount)}</dd>
             <dt>Trésorerie après</dt><dd>${money(p.balance_after)}</dd>
           </dl>
+          ${(p.economy_expeditions || []).some((x) => x.amount != null) ? html`<details class="fold"><summary>Part de l'économie par expédition<span class="chev">${icon('chev-r', 'ico-sm')}</span></summary>
+            <div class="fold-b">${economyList(p.economy_expeditions.filter((x) => x.amount != null))}</div></details>` : ''}
           ${p.note ? html`<p class="small muted pre">${p.note}</p>` : ''}
           <p class="xsmall faint">Validée par ${p.author ? p.author.display_name : 'un compte supprimé'}.</p>
           ${paid < p.lines.length ? html`<button class="btn btn-outline btn-sm" data-act="all-paid">${icon('check', 'ico-sm')}Tout marquer remis</button>` : ''}
@@ -430,7 +445,7 @@ async function treasuryTab(ctx) {
         <section class="vault">
           <div class="lbl">Trésorerie de la section</div>
           <div class="big">${num(t.balance)}<small>${currency()}</small></div>
-          <p class="muted small" style="margin-top:6px">Réserve gardée à chaque paie : ${money(t.reserve)}</p>
+          <p class="muted small" style="margin-top:6px">${t.economy_due != null ? `À verser à l'économie avec la prochaine paie : ${money(t.economy_due)}` : ''}</p>
           <div class="row-wrap" style="margin-top:16px">
             <button class="btn btn-gold" data-act="op">${icon('coins')}Opération</button>
             <a class="btn btn-outline" href="#/gerance/paie">${icon('wallet')}Préparer la paie</a>
@@ -459,7 +474,7 @@ async function treasuryTab(ctx) {
           <dt>Dépenses</dt><dd class="amount-neg">${signed(-tot.expenses)}</dd>
           <dt>Ajustements</dt><dd>${signed(tot.adjustments)}</dd>
         </dl>
-        <p class="xsmall faint mt">La réserve se règle dans <a class="gold" href="#/gerance/parametres">Paramètres</a>.</p></div>
+        <p class="xsmall faint mt">La part de l'économie se règle dans <a class="gold" href="#/gerance/parametres">Paramètres</a>.</p></div>
       </section>
     </div>`);
   bind(ctx.root, { op: () => openTreasuryModal(t.balance, ctx.refresh) });
@@ -578,13 +593,14 @@ function settingsTab(d) {
       </section>
       <section class="card"><div class="card-h"><h2>${icon('wallet')}Salaires</h2></div><div class="card-b form">
         ${s.share_mineure == null ? html`<div class="notice warn">${icon('alert')}<div>La base n'est pas à jour : relance le script d'installation dans Supabase (SQL Editor, puis Run) avant de régler les salaires.</div></div>` : ''}
-        <p class="small muted">Chaque expédition clôturée reverse à ses participants une part de la valeur de son butin, aux prix de l'entrepôt. Le reste revient à la section. Les ressources qui ne se revendent pas ne comptent pas, et une expédition sans butin ne verse rien.</p>
+        <p class="small muted">Chaque expédition clôturée reverse à ses participants une part de la valeur de son butin, aux prix de l'entrepôt, et une autre part va à l'économie avec la paie suivante. La section garde le reste dans son coffre. Les ressources qui ne se revendent pas ne comptent pas, et une expédition sans butin ne verse rien.</p>
         <div class="form-row three">
           ${n('share_mineure', 'Part Mineure', s.share_mineure, { suffix: '%', max: 100 })}
           ${n('share_majeure', 'Part Majeure', s.share_majeure, { suffix: '%', max: 100 })}
           ${n('share_legendaire', 'Part Légendaire', s.share_legendaire, { suffix: '%', max: 100 })}
         </div>
         <div class="form-row">
+          ${n('economy_pct', "Part versée à l'économie", s.economy_pct ?? 30, { suffix: '%', max: 100, hint: "Pour tous les rangs, prise sur le butin et versée avec la paie. Avec la part des participants, elle ne dépasse pas 100 %." })}
           ${n('leader_bonus_pct', "Bonus chef d'expédition", s.leader_bonus_pct, { suffix: '%', hint: 'Sa part pèse plus lourd que celle des autres.' })}
         </div>
         <div class="field"><span class="label">Poids de chaque participant selon l'avis du chef d'expédition</span>
@@ -592,9 +608,8 @@ function settingsTab(d) {
             <span class="input-group"><input class="input num" name="rate_${i}" type="number" min="0" max="1000" step="1" data-num required value="${s[`rate_${i}`]}" data-input="sim" aria-label="Poids pour ${i} sur 5"><span class="addon">%</span></span></label>`)}</div>
           <span class="hint">La part à partager est répartie selon ces poids : à 150 %, on touche une fois et demie ce que touche un 100 %. Sans avis, la participation compte comme 3 sur 5. Un absent ne touche rien.</span></div>
       </div></section>
-      <section class="card"><div class="card-h"><h2>${icon('coins')}Trésorerie, stock et expédition du jour</h2></div><div class="card-b form">
+      <section class="card"><div class="card-h"><h2>${icon('crate')}Stock et expédition du jour</h2></div><div class="card-b form">
         <div class="form-row">
-          ${n('treasury_reserve', 'Réserve gardée à chaque paie', s.treasury_reserve, { suffix: currency(), hint: "Le surplus au-delà part à l'économie." })}
           ${n('stock_alert', 'Alerte de stock bas', s.stock_alert, { suffix: 'unités', hint: 'Une ressource à ce niveau ou en dessous est signalée.' })}
         </div>
         <div class="field"><label for="s-dt">Rang de l'expédition du jour</label><select class="select" id="s-dt" name="daily_tier">
@@ -627,7 +642,7 @@ function simulate(root, tier) {
   if (!form) return;
   const val = (k) => Number(form.querySelector(`[name="${k}"]`).value) || 0;
   const s = {};
-  ['share_mineure', 'share_majeure', 'share_legendaire', 'rate_1', 'rate_2', 'rate_3', 'rate_4', 'rate_5', 'leader_bonus_pct'].forEach((k) => { s[k] = val(k); });
+  ['share_mineure', 'share_majeure', 'share_legendaire', 'economy_pct', 'rate_1', 'rate_2', 'rate_3', 'rate_4', 'rate_5', 'leader_bonus_pct'].forEach((k) => { s[k] = val(k); });
   const g = (k) => root.querySelector(`[data-sim="${k}"]`);
   const loot = Math.max(0, Number(g('loot').value) || 0);
   const count = Math.min(60, Math.max(1, Math.round(Number(g('count').value) || 1)));
@@ -635,6 +650,8 @@ function simulate(root, tier) {
   const leader = g('leader').checked;
   const pct = Math.min(100, sharePct(s, tier));
   const pool = Math.round((loot * pct) / 100);
+  const ePct = economyPct(s, tier);
+  const econ = Math.round((loot * ePct) / 100);
   const lead = 1 + s.leader_bonus_pct / 100;
   const mineW = rateFor(s, rating) * (leader ? lead : 1);
   const plain = rateFor(s, 3);
@@ -648,7 +665,8 @@ function simulate(root, tier) {
   root.querySelector('[data-sim-out]').innerHTML = String(html`
     <div class="line"><span>Valeur du butin</span><b>${money(loot)}</b></div>
     <div class="line"><span>Part des participants (${tierLabel}, ${num(pct)} %)</span><b>${money(pool)}</b></div>
-    <div class="line"><span>Reste à la section</span><b>${money(loot - pool)}</b></div>
+    <div class="line"><span>Part de l'économie (${num(ePct)} %)</span><b>${money(econ)}</b></div>
+    <div class="line"><span>Reste à la section</span><b>${money(loot - pool - econ)}</b></div>
     <div class="line"><span>Avis ${rating}/5${leader ? ", chef d'expédition" : ''}</span><b>poids ${num(Math.round(mineW * 100))} %</b></div>
     <div class="line total"><span>Son salaire</span><b>${money(mine)}</b></div>
     ${others > 0 ? html`<div class="line"><span>Un participant à 3/5</span><b>${money(one)}</b></div>` : ''}`);
@@ -659,7 +677,9 @@ function payStatsCard(p) {
   if (!p) return '';
   const loot = Number(p.loot) || 0;
   const wages = Number(p.wages) || 0;
+  const econ = Number(p.economy_due) || 0;
   const pct = loot > 0 ? Math.round((wages / loot) * 100) : 0;
+  const ePct = loot > 0 ? Math.round((econ / loot) * 100) : 0;
   return html`<section class="card">
     <div class="card-h"><h2>${icon('chart')}Les 30 derniers jours</h2></div>
     <div class="card-b">
@@ -667,9 +687,10 @@ function payStatsCard(p) {
         <dt>Expéditions clôturées</dt><dd>${num(p.expeditions)}</dd>
         <dt>Valeur de leur butin</dt><dd>${money(loot)}</dd>
         <dt>Salaires des participants</dt><dd>${money(wages)} <span class="faint">(${num(pct)} %)</span></dd>
-        <dt>Reste à la section</dt><dd>${money(loot - wages)}</dd>
+        ${p.economy_due != null ? html`<dt>Part de l'économie</dt><dd>${money(econ)} <span class="faint">(${num(ePct)} %)</span></dd>` : ''}
+        <dt>Reste à la section</dt><dd>${money(loot - wages - econ)}</dd>
         <dt>Ventes encaissées</dt><dd>${money(p.sales)}</dd>
-        <dt>Versé à l'économie</dt><dd>${money(p.economy)}</dd>
+        <dt>Versé à l'économie avec les paies</dt><dd>${money(p.economy)}</dd>
       </dl>
       <p class="xsmall faint mt">Avec les réglages enregistrés. Les salaires déjà payés comptent pour leur montant réel.</p>`
     : html`<p class="small muted">Aucune expédition clôturée ces 30 derniers jours.</p>`}
@@ -1039,7 +1060,7 @@ export async function render(ctx) {
       const btn = f.querySelector('[type=submit]');
       await busy(btn, async () => {
         const keys = ['share_mineure', 'share_majeure', 'share_legendaire', 'rate_1', 'rate_2', 'rate_3', 'rate_4', 'rate_5',
-          'leader_bonus_pct', 'treasury_reserve', 'stock_alert'];
+          'leader_bonus_pct', 'economy_pct', 'stock_alert'];
         const p = { section_name: v.section_name, currency: v.currency, timezone: v.timezone, daily_tier: v.daily_tier, planning_open: !!v.planning_open };
         for (const k of keys) {
           if (v[k] == null || Number.isNaN(v[k]) || v[k] < 0) throw new Error('Les montants et pourcentages doivent être des nombres positifs.');
@@ -1049,6 +1070,9 @@ export async function render(ctx) {
         if (['share_mineure', 'share_majeure', 'share_legendaire'].some((k) => p[k] > 100)) {
           throw new Error('La part du butin reversée aux participants va de 0 à 100 %.');
         }
+        if (p.economy_pct > 100) throw new Error("La part versée à l'économie va de 0 à 100 %.");
+        const over = [['share_mineure', 'Mineure'], ['share_majeure', 'Majeure'], ['share_legendaire', 'Légendaire']].find(([k]) => p[k] + p.economy_pct > 100);
+        if (over) throw new Error(`Pour une expédition ${over[1]}, la part des participants et celle de l'économie dépassent 100 % du butin.`);
         await rpc('save_settings', { p });
         Object.assign(state.settings, p);
         await refreshMe();

@@ -227,10 +227,15 @@ async function loadLocations() {
 
 function expeditionForm(e, locations) {
   const s = state.settings || {};
+  const split = (share) => {
+    if (share == null) return '';
+    const eco = s.economy_pct != null ? Math.max(0, Math.min(Number(s.economy_pct), 100 - Number(share))) : null;
+    return `${share} % du butin aux participants${eco != null ? `, ${eco} % à l'économie` : ''}`;
+  };
   const tiers = [
-    ['mineure', 'Mineure', s.share_mineure != null ? `${s.share_mineure} % du butin aux participants` : ''],
-    ['majeure', 'Majeure', s.share_majeure != null ? `${s.share_majeure} % du butin aux participants` : ''],
-    ['legendaire', 'Légendaire', s.share_legendaire != null ? `${s.share_legendaire} % du butin aux participants` : ''],
+    ['mineure', 'Mineure', split(s.share_mineure)],
+    ['majeure', 'Majeure', split(s.share_majeure)],
+    ['legendaire', 'Légendaire', split(s.share_legendaire)],
   ];
   const tier = (e && e.tier) || 'mineure';
   const knownLoc = e && e.location_id;
@@ -247,7 +252,7 @@ function expeditionForm(e, locations) {
           <label class="choice"><input type="radio" name="tier" value="${v}"${attr(v === tier, 'checked')}>
             <span>${tierBadge(v)}</span><span class="c-sub">${sub}</span></label>`)}
         </div>
-        <span class="hint">Le rang fixe la part du butin qui revient aux participants. Le reste va à la section.</span>
+        <span class="hint">Le rang fixe la part du butin qui revient aux participants. Une autre part va à l'économie, et la section garde le reste.</span>
       </div>
       <div class="form-row">
         <div class="field">

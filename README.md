@@ -134,23 +134,28 @@ Le casier de chaque membre range ses expéditions (durée, butin, note), ses mé
 
 Chacun ajoute dans son propre casier, et la Gérance dans celui de n'importe qui (la personne reçoit une notification). Un ajout marqué « Privé » n'est visible que par le membre et la Gérance. Seuls l'auteur d'un ajout et la Gérance peuvent le modifier ou le retirer. Ces ajouts ne changent ni l'entrepôt ni la paie.
 
-### Salaires
+### Salaires et économie
 
-Les salaires suivent ce que les expéditions rapportent. À la clôture d'une expédition, une part de la valeur de son butin revient aux participants, et le reste revient à la section :
+Les salaires suivent ce que les expéditions rapportent. À la clôture d'une expédition, la valeur de son butin (aux prix de l'entrepôt) se partage en trois :
 
-    part à partager = valeur du butin (aux prix de l'entrepôt) × part du rang
-    salaire d'un participant = part à partager × son poids ÷ total des poids
+    part des participants = valeur du butin × part du rang
+    part de l'économie    = valeur du butin × part de l'économie
+    reste à la section    = ce qui reste, gardé dans le coffre de la section
+    salaire d'un participant = part des participants × son poids ÷ total des poids
 
 Valeurs de départ, toutes modifiables dans Gérance → Paramètres :
 
 - part du rang : Mineure 40 %, Majeure 50 %, Légendaire 60 % ;
+- part de l'économie : 30 % pour tous les rangs (avec la part du rang, elle ne peut pas dépasser 100 %) ;
 - poids selon l'avis du chef d'expédition : 25 % pour 1 étoile, 60 % pour 2, 100 % pour 3 (ou sans avis), 125 % pour 4, 150 % pour 5 ;
 - chef d'expédition : + 20 % de poids ;
 - participant marqué absent : 0.
 
-Les ressources qui ne se revendent pas (le Sac de voleur par exemple) ne comptent pas, et une expédition sans butin ne verse rien. La somme des salaires d'une expédition est exactement la part à partager : la section garde toujours le reste. Le simulateur des paramètres montre le salaire d'un participant pour un butin donné, et la carte « Les 30 derniers jours » compare le butin des expéditions clôturées, les salaires et les ventes.
+Exemple pour une Majeure qui rapporte 4 730 Ryō : 2 365 Ryō pour les participants, 1 419 Ryō pour l'économie, 946 Ryō restent à la section.
 
-Dans Gérance → Paie, le site propose le montant de chaque membre (on peut le corriger) et la Gérance valide. Les salaires sortent de la trésorerie, les fiches de paie arrivent dans les casiers, et le surplus au-delà de la réserve part à l'économie si la case est cochée.
+Les ressources qui ne se revendent pas (le Sac de voleur par exemple) ne comptent pas, et une expédition sans butin ne verse rien. La somme des salaires d'une expédition est exactement la part des participants. Le simulateur des paramètres montre les trois parts et le salaire d'un participant pour un butin donné, et la carte « Les 30 derniers jours » compare le butin des expéditions clôturées, les salaires, la part de l'économie et les ventes.
+
+Dans Gérance → Paie, le site propose le salaire de chaque membre et la part de l'économie : celle des expéditions clôturées depuis la dernière paie. Les deux montants se corrigent avant de valider. À la validation, les salaires et la part de l'économie sortent de la trésorerie, les fiches de paie arrivent dans les casiers, et le reste est gardé dans le coffre de la section. La paie est refusée tant que le coffre ne couvre pas les salaires et la part de l'économie : il faut d'abord vendre des ressources. Chaque expédition affiche avec quelle paie sa part de l'économie a été versée.
 
 ### Autres pages
 

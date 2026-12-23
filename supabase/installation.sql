@@ -96,7 +96,7 @@ create table if not exists public.settings (
   rate_4            int    not null default 125   check (rate_4 >= 0),
   rate_5            int    not null default 150   check (rate_5 >= 0),
   leader_bonus_pct  int    not null default 20    check (leader_bonus_pct >= 0),
-  treasury_reserve  bigint not null default 0     check (treasury_reserve >= 0),
+  economy_pct       int    not null default 30    check (economy_pct between 0 and 100),
   daily_tier        text   not null default 'mineure' check (daily_tier in ('mineure','majeure','legendaire')),
   stock_alert       int    not null default 10    check (stock_alert >= 0),
   updated_at        timestamptz not null default now()
@@ -118,6 +118,14 @@ alter table public.settings drop column if exists pay_majeure;
 alter table public.settings drop column if exists pay_legendaire;
 alter table public.settings drop column if exists pay_per_hour;
 alter table public.settings drop column if exists chest_bonus_pct;
+-- Économie : à chaque paie, une part de la valeur du butin des expéditions clôturées part à l'économie
+-- (30 % au départ) et la section garde le reste. La réserve, qui envoyait à l'économie tout ce qui
+-- dépassait après les salaires, disparaît : le coffre de la section n'est plus vidé à chaque paie.
+alter table public.settings add column if not exists economy_pct int not null default 30
+  check (economy_pct between 0 and 100);
+update public.settings set economy_pct = greatest(0, 100 - greatest(share_mineure, share_majeure, share_legendaire))
+ where economy_pct + greatest(share_mineure, share_majeure, share_legendaire) > 100;
+alter table public.settings drop column if exists treasury_reserve;
 
 -- Ressources du stock
 create table if not exists public.resources (
@@ -302,6 +310,18 @@ create table if not exists public.expedition_participants (
   primary key (expedition_id, user_id)
 );
 create index if not exists participants_user_idx on public.expedition_participants(user_id);
+
+-- Part de l'économie de chaque expédition : versée une seule fois, avec la paie qui suit sa clôture.
+-- economy_amount garde le montant calculé à ce moment-là (les prix peuvent changer ensuite).
+alter table public.expeditions add column if not exists economy_payroll_id uuid
+  references public.payrolls(id) on delete set null;
+alter table public.expeditions add column if not exists economy_amount bigint;
+-- Expéditions déjà payées avant ce changement : l'ancienne paie a déjà réglé l'économie.
+update public.expeditions e set economy_payroll_id = x.pid
+  from (select ep.expedition_id, (array_agg(ep.payroll_id order by p.created_at desc))[1] as pid
+        from public.expedition_participants ep join public.payrolls p on p.id = ep.payroll_id
+        group by ep.expedition_id) x
+ where x.expedition_id = e.id and e.economy_payroll_id is null and e.status = 'cloturee';
 
 -- Avis du chef d'expédition sur l'implication de chacun
 create table if not exists public.participation_reviews (
@@ -794,6 +814,35 @@ language sql stable security definer set search_path = public as $$
   from public.settings s where s.id = 1;
 $$;
 
+-- Part du butin versée à l'économie (en %). Plafonnée pour que participants et économie
+-- ne prennent jamais plus que tout le butin.
+create or replace function public._economy_pct(p_tier text) returns int
+language sql stable security definer set search_path = public as $$
+  select greatest(0, least(s.economy_pct, 100 - public._share_pct(p_tier)))
+  from public.settings s where s.id = 1;
+$$;
+
+-- Part de l'économie d'une expédition : le montant versé avec la paie, sinon celui des réglages actuels
+create or replace function public.expedition_economy(p_exp uuid) returns bigint
+language sql stable security definer set search_path = public as $$
+  select coalesce(e.economy_amount,
+                  round(public.expedition_loot_value(e.id) * public._economy_pct(e.tier) / 100.0)::bigint)
+  from public.expeditions e where e.id = p_exp;
+$$;
+
+-- Parts de l'économie pas encore versées : les expéditions clôturées depuis la dernière paie
+create or replace function public._pending_economy()
+returns table (expedition_id uuid, num bigint, title text, tier text, ended timestamptz,
+               loot_value bigint, economy_pct int, amount bigint)
+language sql stable security definer set search_path = public as $$
+  select e.id, e.num, e.title, e.tier, coalesce(e.closed_at, e.ended_at),
+         public.expedition_loot_value(e.id), public._economy_pct(e.tier),
+         round(public.expedition_loot_value(e.id) * public._economy_pct(e.tier) / 100.0)::bigint
+  from public.expeditions e
+  where e.status = 'cloturee' and e.economy_payroll_id is null
+  order by coalesce(e.closed_at, e.ended_at), e.num;
+$$;
+
 -- Salaire de chaque participant : la part du butin, partagée selon un poids.
 -- Poids = effet de l'avis (3 sur 5 sans avis) × bonus du chef d'expédition. Un absent pèse 0.
 -- Les montants sont arrondis à l'unité inférieure, puis les Ryō restants vont un par un aux plus gros restes :
@@ -827,13 +876,17 @@ language sql stable security definer set search_path = public as $$
   from fl;
 $$;
 
--- Résumé du calcul pour une expédition : valeur du butin, part en %, somme partagée, présents
+-- Résumé du calcul pour une expédition : valeur du butin, part des participants et de l'économie, présents
 create or replace function public.expedition_pay_info(p_exp uuid) returns jsonb
 language sql stable security definer set search_path = public as $$
   select jsonb_build_object(
     'loot_value', public.expedition_loot_value(e.id),
     'share_pct', public._share_pct(e.tier),
     'pool', round(public.expedition_loot_value(e.id) * public._share_pct(e.tier) / 100.0)::bigint,
+    'economy_pct', public._economy_pct(e.tier),
+    'economy', public.expedition_economy(e.id),
+    'economy_paid', e.economy_payroll_id is not null,
+    'economy_payroll', (select pr.num from public.payrolls pr where pr.id = e.economy_payroll_id),
     'present', (select count(*) from public.expedition_participants ep where ep.expedition_id = e.id and not ep.absent),
     'paid', (select coalesce(sum(ep.pay_amount), 0) from public.expedition_participants ep
              where ep.expedition_id = e.id and ep.payroll_id is not null))
@@ -2458,34 +2511,47 @@ language sql stable security definer set search_path = public as $$
   where e.status = 'cloturee' and ep.payroll_id is null;
 $$;
 
+-- Paie : les salaires des lignes, plus la part de l'économie des expéditions clôturées depuis la dernière paie.
+-- p_economy_amount : montant versé à l'économie (vide = le montant calculé).
+-- p_economy_expeditions : les expéditions dont la part est réglée (vide = toutes celles en attente).
+drop function if exists public.validate_payroll(jsonb, text, text, boolean);
 create or replace function public.validate_payroll(p_lines jsonb, p_label text default '', p_note text default '',
-                                                   p_economy boolean default true)
+                                                   p_economy_amount bigint default null,
+                                                   p_economy_expeditions uuid[] default null)
 returns uuid language plpgsql security definer set search_path = public as $$
 declare
   me        public.profiles := public._gerance();
-  s         public.settings;
   v_balance bigint;
   v_total   bigint;
-  v_econ    bigint := 0;
+  v_due     bigint;
+  v_econ    bigint;
+  v_exps    int;
   v_id      uuid;
   v_num     bigint;
   v_users   uuid[];
   rec       record;
 begin
   perform pg_advisory_xact_lock(424242);
-  select * into s from public.settings where id = 1;
   if p_lines is null or jsonb_typeof(p_lines) <> 'array' then raise exception 'Aucune ligne de paie.'; end if;
+  if p_economy_amount is not null and p_economy_amount < 0 then
+    raise exception 'La part de l''économie ne peut pas être négative.';
+  end if;
 
   select coalesce(array_agg(distinct x.user_id), '{}'), coalesce(sum(greatest(x.amount, 0)), 0)
     into v_users, v_total
   from jsonb_to_recordset(p_lines) as x(user_id uuid, amount bigint)
   where exists (select 1 from public.profiles p where p.id = x.user_id);
 
-  if coalesce(array_length(v_users, 1), 0) = 0 then raise exception 'Aucun membre à payer.'; end if;
+  select coalesce(sum(pe.amount), 0), count(*) into v_due, v_exps
+  from public._pending_economy() pe
+  where p_economy_expeditions is null or pe.expedition_id = any(p_economy_expeditions);
+  v_econ := coalesce(p_economy_amount, v_due);
+
+  if coalesce(array_length(v_users, 1), 0) = 0 and v_econ = 0 then raise exception 'Aucun membre à payer.'; end if;
   v_balance := public.treasury_balance();
-  if v_total > v_balance then
-    raise exception 'Fonds insuffisants : il manque %. Vends des ressources avant de payer.',
-      public._money(v_total - v_balance);
+  if v_total + v_econ > v_balance then
+    raise exception 'Fonds insuffisants : il manque % pour payer les salaires et la part de l''économie. Vends des ressources avant de payer.',
+      public._money(v_total + v_econ - v_balance);
   end if;
 
   insert into public.payrolls (label, note, created_by, balance_before)
@@ -2511,16 +2577,20 @@ begin
     from public._unpaid_participations() u
    where ep.expedition_id = u.expedition_id and ep.user_id = u.user_id and u.user_id = any(v_users);
 
+  -- Part de l'économie réglée : chaque expédition garde le montant calculé et le numéro de cette paie
+  update public.expeditions e
+     set economy_payroll_id = v_id, economy_amount = pe.amount
+    from public._pending_economy() pe
+   where e.id = pe.expedition_id
+     and (p_economy_expeditions is null or pe.expedition_id = any(p_economy_expeditions));
+
   if v_total > 0 then
     insert into public.treasury (amount, kind, label, payroll_id, created_by)
     values (-v_total, 'salaires', 'Salaires de la paie n°' || v_num, v_id, me.id);
   end if;
-  if coalesce(p_economy, false) then
-    v_econ := greatest(0, v_balance - v_total - s.treasury_reserve);
-    if v_econ > 0 then
-      insert into public.treasury (amount, kind, label, payroll_id, created_by)
-      values (-v_econ, 'economie', 'Versement à l''économie (paie n°' || v_num || ')', v_id, me.id);
-    end if;
+  if v_econ > 0 then
+    insert into public.treasury (amount, kind, label, payroll_id, created_by)
+    values (-v_econ, 'economie', 'Part de l''économie (paie n°' || v_num || ')', v_id, me.id);
   end if;
   update public.payrolls set total_salaries = v_total, economy_amount = v_econ,
          balance_after = v_balance - v_total - v_econ
@@ -2553,7 +2623,9 @@ end $$;
 
 create or replace function public.save_settings(p jsonb) returns void
 language plpgsql security definer set search_path = public as $$
-declare me public.profiles := public._gerance();
+declare
+  me     public.profiles := public._gerance();
+  v_over text;
 begin
   if p ? 'timezone' and not exists (select 1 from pg_timezone_names where name = p->>'timezone') then
     raise exception 'Fuseau horaire inconnu.';
@@ -2564,6 +2636,19 @@ begin
   if exists (select 1 from unnest(array['share_mineure', 'share_majeure', 'share_legendaire']) k
              where p ? k and (p->>k)::int not between 0 and 100) then
     raise exception 'La part du butin reversée aux participants va de 0 à 100 %%.';
+  end if;
+  if p ? 'economy_pct' and (p->>'economy_pct')::int not between 0 and 100 then
+    raise exception 'La part versée à l''économie va de 0 à 100 %%.';
+  end if;
+  select t.label into v_over
+  from public.settings s,
+       lateral (values ('Mineure', coalesce((p->>'share_mineure')::int, s.share_mineure)),
+                       ('Majeure', coalesce((p->>'share_majeure')::int, s.share_majeure)),
+                       ('Légendaire', coalesce((p->>'share_legendaire')::int, s.share_legendaire))) t(label, share)
+  where s.id = 1 and t.share + coalesce((p->>'economy_pct')::int, s.economy_pct) > 100
+  limit 1;
+  if v_over is not null then
+    raise exception 'Pour une expédition %, la part des participants et celle de l''économie dépassent 100 %% du butin.', v_over;
   end if;
   update public.settings set
     section_name     = coalesce(nullif(btrim(p->>'section_name'), ''), section_name),
@@ -2578,7 +2663,7 @@ begin
     rate_4           = coalesce((p->>'rate_4')::int, rate_4),
     rate_5           = coalesce((p->>'rate_5')::int, rate_5),
     leader_bonus_pct = coalesce((p->>'leader_bonus_pct')::int, leader_bonus_pct),
-    treasury_reserve = coalesce((p->>'treasury_reserve')::bigint, treasury_reserve),
+    economy_pct      = coalesce((p->>'economy_pct')::int, economy_pct),
     daily_tier       = coalesce(nullif(p->>'daily_tier', ''), daily_tier),
     stock_alert      = coalesce((p->>'stock_alert')::int, stock_alert),
     planning_open    = coalesce((p->>'planning_open')::boolean, planning_open),
@@ -3037,7 +3122,7 @@ begin
                           from public.expeditions e
                           where e.status = 'terminee' and public.can_manage_expedition(e.id)), '[]'::jsonb),
     'balance', public.treasury_balance(),
-    'reserve', s.treasury_reserve,
+    'economy_due', (select coalesce(sum(amount), 0) from public._pending_economy()),
     'stock_value', (select coalesce(sum(quantity::bigint * price), 0) from public.resources where active),
     'stock', coalesce((select jsonb_agg(jsonb_build_object('id', id, 'name', name, 'icon', icon,
                                                            'quantity', quantity, 'price', price, 'sellable', sellable,
@@ -3202,7 +3287,8 @@ begin
                                             'rate_1', s.rate_1, 'rate_2', s.rate_2, 'rate_3', s.rate_3,
                                             'rate_4', s.rate_4, 'rate_5', s.rate_5,
                                             'share_mineure', s.share_mineure, 'share_majeure', s.share_majeure,
-                                            'share_legendaire', s.share_legendaire)
+                                            'share_legendaire', s.share_legendaire,
+                                            'economy_pct', s.economy_pct)
                   from public.settings s where s.id = 1),
     'pay_info', public.expedition_pay_info(p_id)
   );
@@ -3584,7 +3670,8 @@ begin
   select * into s from public.settings where id = 1;
   return jsonb_build_object(
     'balance', public.treasury_balance(),
-    'reserve', s.treasury_reserve,
+    'economy_pct', s.economy_pct,
+    'economy_due', (select coalesce(sum(amount), 0) from public._pending_economy()),
     'can_manage', me.role = 'gerance',
     'can_sell', public.can_manage_stock(),
     'ledger', coalesce((
@@ -3675,6 +3762,15 @@ begin
     'expeditions', (select count(distinct expedition_id) from public._unpaid_participations()),
     'waiting', (select count(*) from public.expeditions where status = 'terminee'),
     'balance', public.treasury_balance(),
+    'economy', jsonb_build_object(
+      'pct', s.economy_pct,
+      'total', (select coalesce(sum(amount), 0) from public._pending_economy()),
+      'expeditions', coalesce((select jsonb_agg(jsonb_build_object('id', pe.expedition_id, 'num', pe.num,
+                                                                  'title', pe.title, 'tier', pe.tier,
+                                                                  'loot_value', pe.loot_value,
+                                                                  'pct', pe.economy_pct, 'amount', pe.amount)
+                                                order by pe.ended, pe.num)
+                               from public._pending_economy() pe), '[]'::jsonb)),
     'settings', to_jsonb(s),
     'members', coalesce((select jsonb_agg(public._mini(p.id) order by p.display_name)
                          from public.profiles p where p.status = 'actif'), '[]'::jsonb)
@@ -3696,7 +3792,11 @@ begin
                                           'participations', pl.participations, 'details', pl.details,
                                           'paid', pl.paid, 'paid_at', pl.paid_at)
                                         order by pl.amount desc)
-                       from public.payroll_lines pl where pl.payroll_id = p_id), '[]'::jsonb));
+                       from public.payroll_lines pl where pl.payroll_id = p_id), '[]'::jsonb),
+    'economy_expeditions', coalesce((select jsonb_agg(jsonb_build_object('id', e.id, 'num', e.num, 'title', e.title,
+                                                                         'tier', e.tier, 'amount', e.economy_amount)
+                                                      order by e.num)
+                                     from public.expeditions e where e.economy_payroll_id = p_id), '[]'::jsonb));
 end $$;
 
 create or replace function public.get_atlas() returns jsonb
@@ -3818,6 +3918,7 @@ begin
                                from public.expedition_participants ep
                                left join public.expedition_shares(e.id) sh on sh.user_id = ep.user_id
                                where ep.expedition_id = e.id)), 0),
+        'economy_due', coalesce(sum(public.expedition_economy(e.id)), 0),
         'sales', (select coalesce(sum(x.total), 0) from public.sales x
                   where x.cancelled_at is null and x.created_at > now() - interval '30 days'),
         'paid', (select coalesce(sum(pr.total_salaries), 0) from public.payrolls pr
