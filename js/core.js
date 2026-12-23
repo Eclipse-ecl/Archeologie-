@@ -323,13 +323,13 @@ export const modalOpen = () => openCount > 0;
  * onSubmit(form, data) peut renvoyer false pour garder la fenêtre ouverte, ou lever une erreur
  * (affichée dans la fenêtre).
  */
-export function openModal({ title, icon: ic, body, submit, cancel = 'Annuler', danger, wide, xwide, onSubmit, onMount, footLeft, noFooter, onClose }) {
+export function openModal({ title, icon: ic, body, submit, cancel = 'Annuler', danger, wide, xwide, onSubmit, onMount, footLeft, noFooter, onClose, closeLabel }) {
   const dlg = document.createElement('dialog');
   dlg.className = `modal${wide ? ' wide' : ''}${xwide ? ' xwide' : ''}`;
   const footer = noFooter ? '' : html`
     <div class="modal-f">
       ${footLeft ? html`<div class="left">${footLeft}</div>` : ''}
-      <button type="button" class="btn btn-ghost" data-close>${onSubmit ? cancel : 'Fermer'}</button>
+      <button type="button" class="btn ${!onSubmit && closeLabel ? 'btn-gold' : 'btn-ghost'}" data-close>${onSubmit ? cancel : closeLabel || 'Fermer'}</button>
       ${onSubmit ? html`<button type="submit" class="btn ${danger ? 'btn-danger' : 'btn-gold'}" data-submit>${submit || 'Enregistrer'}</button>` : ''}
     </div>`;
   dlg.innerHTML = String(html`

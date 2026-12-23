@@ -5,7 +5,7 @@ import {
 } from './core.js';
 import { icon, defsSprite, ornament } from './icons.js';
 import { avatar, openLaunchModal, loading, errorView, roleLabel, safeColor } from './ui.js';
-import { introReady, animateIn, initLantern } from './fx.js';
+import { introReady, whenIntroDone, animateIn, initLantern } from './fx.js';
 
 // Le site a démarré : index.html ne recharge plus la page sur une erreur de module.
 window.ARCHEO_STARTED = true;
@@ -23,6 +23,7 @@ const ROUTES = [
   { re: new RegExp(`^/casier/${UUID}$`), page: 'locker', title: 'Casier', nav: 'membres', parent: ['Membres', '#/membres'] },
   { re: /^\/membres$/, page: 'members', title: 'Membres', nav: 'membres' },
   { re: /^\/demandes$/, page: 'requests', title: 'Demandes', nav: 'demandes' },
+  { re: /^\/nouveautes$/, page: 'news', title: 'Nouveautés', nav: 'nouveautes' },
   { re: /^\/entrepot$/, page: 'stock', title: 'Entrepôt', nav: 'entrepot' },
   { re: /^\/tresorerie$/, page: 'treasury', title: 'Trésorerie', nav: 'tresorerie' },
   { re: /^\/atlas$/, page: 'atlas', title: 'Atlas des lieux', nav: 'atlas' },
@@ -126,8 +127,24 @@ export async function enter() {
   mountShell();
   startLive();
   // L'animation d'ouverture s'efface quand la première page est prête
-  route().then(introReady, introReady);
+  route().then(introReady, introReady).then(showNewsOnce);
   return undefined;
+}
+
+// Nouveautés : la fenêtre s'ouvre une seule fois à l'arrivée sur le site, après l'animation d'ouverture,
+// s'il y a des nouveautés pas encore vues. Une fois fermée, elles comptent comme lues.
+let newsShownFor = null;
+function showNewsOnce() {
+  const me = state.me;
+  if (!me || !state.newsUnseen || newsShownFor === me.id) return;
+  newsShownFor = me.id;
+  if (location.hash.startsWith('#/nouveautes')) return;
+  whenIntroDone(() => setTimeout(() => {
+    if (!document.getElementById('shell')) return;
+    import('./pages/news.js')
+      .then((m) => m.openNewsWindow({ onSeen: () => { state.newsUnseen = 0; updateBadges(); } }))
+      .catch(() => { /* elle s'ouvrira à la prochaine arrivée */ });
+  }, 450));
 }
 
 function applyMe(me) {
@@ -138,6 +155,7 @@ function applyMe(me) {
   state.pending = Number(me.pending || 0);
   state.toClose = Number(me.to_close || 0);
   state.toValidate = Number(me.to_validate || 0);
+  state.newsUnseen = Number(me.news_unseen || 0);
   state.canManageStock = !!me.can_manage_stock;
   document.title = state.settings?.section_name || 'Section Archéologique';
 }
@@ -265,6 +283,7 @@ function mountShell() {
         ${navLink('#/casier', 'casier', 'locker', 'Mon casier')}
         ${navLink('#/membres', 'membres', 'users', 'Membres')}
         ${navLink('#/demandes', 'demandes', 'swap', 'Demandes', raw('<span class="count" data-badge="toValidate" hidden></span>'))}
+        ${navLink('#/nouveautes', 'nouveautes', 'sparkle', 'Nouveautés', raw('<span class="count" data-badge="newsUnseen" hidden></span>'))}
       </nav>
       <div class="nav-label">Richesses</div>
       <nav class="nav">
@@ -343,6 +362,7 @@ function updateBadges() {
   set('pending', state.pending);
   set('toClose', state.toClose);
   set('toValidate', state.toValidate);
+  set('newsUnseen', state.newsUnseen);
 }
 
 function setCrumbs(title, parent) {

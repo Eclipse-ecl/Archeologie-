@@ -21,7 +21,7 @@
         document.write('<link rel="stylesheet" href="css/' + n + '.css?v=' + v + '">');
       });
       var map = { imports: {} };
-      ['app', 'charts', 'config', 'core', 'fx', 'icons', 'ui', 'pages/admin', 'pages/archives', 'pages/atlas', 'pages/auth', 'pages/branch', 'pages/chronicle', 'pages/chronicle-edit', 'pages/codex', 'pages/dashboard', 'pages/expedition', 'pages/expeditions', 'pages/locker', 'pages/members', 'pages/planning', 'pages/profile', 'pages/requests', 'pages/stats', 'pages/stock', 'pages/treasury'].forEach(function (m) { map.imports['./js/' + m + '.js'] = './js/' + m + '.js?v=' + v; });
+      ['app', 'charts', 'config', 'core', 'fx', 'icons', 'ui', 'pages/admin', 'pages/archives', 'pages/atlas', 'pages/auth', 'pages/branch', 'pages/chronicle', 'pages/chronicle-edit', 'pages/codex', 'pages/dashboard', 'pages/expedition', 'pages/expeditions', 'pages/locker', 'pages/members', 'pages/planning', 'pages/news', 'pages/profile', 'pages/requests', 'pages/stats', 'pages/stock', 'pages/treasury'].forEach(function (m) { map.imports['./js/' + m + '.js'] = './js/' + m + '.js?v=' + v; });
       document.write('<script type="importmap">' + JSON.stringify(map) + '<\/script>');
       // Un module d'une autre version qui empêche le démarrage : on recharge une fois, pas plus d'une fois par minute.
       window.addEventListener('error', function (e) {

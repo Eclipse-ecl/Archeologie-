@@ -157,6 +157,14 @@ Les ressources qui ne se revendent pas (le Sac de voleur par exemple) ne compten
 
 Dans Gérance → Paie, le site propose le salaire de chaque membre et la part de l'économie : celle des expéditions clôturées depuis la dernière paie. Les deux montants se corrigent avant de valider. À la validation, les salaires et la part de l'économie sortent de la trésorerie, les fiches de paie arrivent dans les casiers, et le reste est gardé dans le coffre de la section. La paie est refusée tant que le coffre ne couvre pas les salaires et la part de l'économie : il faut d'abord vendre des ressources. Chaque expédition affiche avec quelle paie sa part de l'économie a été versée.
 
+### Nouveautés
+
+À l'arrivée sur le site, une fenêtre « Nouveautés » montre à chaque membre ce qu'il n'a pas encore vu (les trois plus récentes). Une fois fermée, avec « J'ai lu », la croix ou Échap, elle ne revient plus avant la nouveauté suivante. La page Nouveautés du menu garde tout pour relire, avec un repère « Nouveau » pendant la visite, et le menu affiche le nombre de nouveautés pas encore lues.
+
+La Gérance écrit les nouveautés depuis cette page, puis peut les modifier ou les supprimer. Une ligne qui commence par « - » devient un point de liste, une ligne vide sépare deux paragraphes. La personne qui publie ne voit pas la fenêtre pour sa propre nouveauté. Un compte créé après une nouveauté ne la voit pas dans la fenêtre, mais la trouve sur la page.
+
+Le script d'installation ajoute deux nouveautés (les demandes, la part de l'économie) que les membres déjà inscrits verront une fois. Si la Gérance en supprime une, une relance du script ne la remet pas.
+
 ### Autres pages
 
 Quartier général, Planning, Atlas des lieux, Énigmes et épreuves, Archives (les chroniques écrites par Vestiges), Statistiques, Trésorerie, Membres, Mon profil. La Gérance a aussi un journal de toutes les actions.
