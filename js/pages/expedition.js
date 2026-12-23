@@ -1,7 +1,7 @@
 // Fiche d'une expédition : inscriptions, départ, retour, compte-rendu, butin, énigmes et épreuves, avis, clôture.
 import {
   html, raw, join, attr, rpc, sb, state, bind, money, num, fmtDate, fmtDateTime, fmtDay, plural, go,
-  toast, busy, openModal, confirmBox, branchById, TIERS, chronoMarkup, elapsedSince, fmtElapsed, expDuration,
+  toast, busy, openModal, confirmBox, branchById, chronoMarkup, elapsedSince, fmtElapsed, expDuration,
 } from '../core.js';
 import { icon, resArt, stars } from '../icons.js';
 import {
@@ -172,7 +172,7 @@ export async function render(ctx) {
     return html`<div class="participant${p.absent ? ' absent' : ''}">
       ${who(p, { sub: sub || 'Membre', crown: p.is_leader, size: 'md' })}
       <div style="text-align:right">
-        ${p.pay != null ? html`<div class="pay">${money(p.pay)}<small>${p.paid ? 'payé' : 'estimé'}</small></div>` : ''}
+        ${p.pay != null && returned ? html`<div class="pay">${money(p.pay)}<small>${p.paid ? 'payé' : 'prévu'}</small></div>` : ''}
         ${p.absent ? html`<span class="badge bad">Absent</span>` : ''}
       </div>
       ${p.rating != null || (p.comment && p.comment.length) ? html`<div class="review">${p.rating != null ? html`${stars(p.rating)}<b>${RATING_WORDS[p.rating]}</b>` : ''}${p.comment ? html`<q>${p.comment}</q>` : ''}</div>` : ''}
@@ -189,25 +189,32 @@ export async function render(ctx) {
     <div class="card-h"><h2>${icon('users')}Participants</h2>
       ${manage && !locked ? html`<button class="btn btn-outline btn-sm" data-act="add">${icon('user-plus', 'ico-sm')}Ajouter</button>` : ''}</div>
     <div class="card-b tight">
-      ${unrated ? html`<div class="notice warn" style="margin-bottom:6px">${icon('sparkle')}<div>${plural(unrated, 'participant attend', 'participants attendent')} ton avis. Sans avis, le salaire est calculé à 100 %.</div></div>` : ''}
+      ${unrated ? html`<div class="notice warn" style="margin-bottom:6px">${icon('sparkle')}<div>${plural(unrated, 'participant attend', 'participants attendent')} ton avis. Sans avis, la participation compte comme 3 sur 5.</div></div>` : ''}
       ${partRows}
     </div>
   </section>`;
 
-  const s = state.settings || {};
-  const base = e.tier === 'majeure' ? s.pay_majeure : e.tier === 'legendaire' ? s.pay_legendaire : s.pay_mineure;
-  const payCard = html`<section class="card">
-    <div class="card-h"><h2>${icon('wallet')}Calcul du salaire</h2></div>
+  // Salaires : la part du rang × la valeur du butin, partagée entre les présents
+  const info = data.pay_info || {};
+  const pct = info.share_pct != null ? Number(info.share_pct) : Number(rules[`share_${e.tier}`]) || 0;
+  const value = info.loot_value != null ? Number(info.loot_value) : lootValue;
+  const pool = info.pool != null ? Number(info.pool) : Math.round((value * pct) / 100);
+  const payCard = !data.pay_info ? html`<section class="card">
+    <div class="card-h"><h2>${icon('wallet')}Salaires</h2></div>
+    <div class="card-b"><div class="notice warn">${icon('alert')}<div>La base n'est pas à jour : la Gérance doit relancer le script d'installation dans Supabase (SQL Editor, puis Run) pour ce calcul.</div></div></div>
+  </section>` : html`<section class="card">
+    <div class="card-h"><h2>${icon('wallet')}Salaires</h2></div>
     <div class="card-b">
-      <dl class="kv">
-        <dt>Base ${TIERS[e.tier].label.toLowerCase()}</dt><dd>${money(base)}</dd>
-        ${s.pay_per_hour ? html`<dt>Par heure sur le terrain</dt><dd>+ ${money(s.pay_per_hour)}</dd>` : ''}
-        <dt>Avis du chef</dt><dd>${rules.rate_1} à ${rules.rate_5} %</dd>
-        <dt>Coffre ouvert</dt><dd>+ ${rules.chest_bonus_pct} %</dd>
-        <dt>Chef d'expédition</dt><dd>+ ${rules.leader_bonus_pct} %</dd>
-        <dt>Absent</dt><dd>0</dd>
-      </dl>
-      ${mine && mine.pay != null ? html`<div class="divider"></div><div class="between"><span class="muted">Ta part ${mine.paid ? '(payée)' : 'estimée'}</span><span class="pay" style="font-size:18px">${money(mine.pay)}</span></div>` : ''}
+      ${returned ? html`<dl class="kv">
+        <dt>Valeur du butin</dt><dd>${money(value)}</dd>
+        <dt>Part des participants</dt><dd>${num(pct)} %</dd>
+        <dt>À partager</dt><dd>${money(pool)}</dd>
+        <dt>Reste à la section</dt><dd>${money(value - pool)}</dd>
+      </dl>` : html`<dl class="kv"><dt>Part des participants</dt><dd>${num(pct)} % du butin</dd></dl>
+      <p class="small muted mt">Au retour, ${num(pct)} % de la valeur du butin rapporté, aux prix de l'entrepôt, est partagé entre les présents. Le reste revient à la section.</p>`}
+      <p class="xsmall faint mt">Partage selon l'avis du chef d'expédition (de ${num(rules.rate_1)} à ${num(rules.rate_5)} %), avec + ${num(rules.leader_bonus_pct)} % pour le chef d'expédition. Un absent ne touche rien.</p>
+      ${returned && !value ? html`<div class="notice mt">${icon('chest')}<div>Pas de butin à revendre : cette expédition ne verse pas de salaire.</div></div>` : ''}
+      ${mine && mine.pay != null && returned ? html`<div class="divider"></div><div class="between"><span class="muted">Ta part ${mine.paid ? '(payée)' : 'prévue'}</span><span class="pay" style="font-size:18px">${money(mine.pay)}</span></div>` : ''}
       <p class="xsmall faint mt">Les salaires sont versés par la Gérance lors de la paie, avec l'argent des ventes.</p>
     </div>
   </section>`;

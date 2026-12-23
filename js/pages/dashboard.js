@@ -71,6 +71,11 @@ function alerts(d) {
   if (d.pending) {
     out.push(html`<div class="notice">${icon('user-plus')}<div><b>${plural(d.pending, 'inscription attend', 'inscriptions attendent')}</b> ta validation. <a class="gold" href="#/gerance/inscriptions">Valider les inscriptions</a></div></div>`);
   }
+  // Demandes de branche et de grade (et, pour un chef, les inscriptions de sa branche)
+  const toValidate = Number(state.toValidate || 0);
+  if (toValidate) {
+    out.push(html`<div class="notice">${icon('swap')}<div><b>${plural(toValidate, 'demande attend', 'demandes attendent')}</b> ta décision. <a class="gold" href="#/demandes">Ouvrir les demandes</a></div></div>`);
+  }
   return out.length ? html`<div class="stack" style="margin:18px 0 0">${out}</div>` : '';
 }
 

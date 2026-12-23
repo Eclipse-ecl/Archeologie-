@@ -87,16 +87,14 @@ create table if not exists public.settings (
   section_name      text   not null default 'Section Archéologique',
   currency          text   not null default 'Ryō',
   timezone          text   not null default 'Europe/Paris',
-  pay_mineure       int    not null default 200   check (pay_mineure >= 0),
-  pay_majeure       int    not null default 500   check (pay_majeure >= 0),
-  pay_legendaire    int    not null default 1000  check (pay_legendaire >= 0),
-  pay_per_hour      int    not null default 0     check (pay_per_hour >= 0),
+  share_mineure     int    not null default 40    check (share_mineure between 0 and 100),
+  share_majeure     int    not null default 50    check (share_majeure between 0 and 100),
+  share_legendaire  int    not null default 60    check (share_legendaire between 0 and 100),
   rate_1            int    not null default 25    check (rate_1 >= 0),
   rate_2            int    not null default 60    check (rate_2 >= 0),
   rate_3            int    not null default 100   check (rate_3 >= 0),
   rate_4            int    not null default 125   check (rate_4 >= 0),
   rate_5            int    not null default 150   check (rate_5 >= 0),
-  chest_bonus_pct   int    not null default 25    check (chest_bonus_pct >= 0),
   leader_bonus_pct  int    not null default 20    check (leader_bonus_pct >= 0),
   treasury_reserve  bigint not null default 0     check (treasury_reserve >= 0),
   daily_tier        text   not null default 'mineure' check (daily_tier in ('mineure','majeure','legendaire')),
@@ -106,6 +104,20 @@ create table if not exists public.settings (
 insert into public.settings (id) values (1) on conflict (id) do nothing;
 -- Planning : les membres peuvent-ils y ajouter des rendez-vous ? Sinon, seuls la Gérance et les chefs.
 alter table public.settings add column if not exists planning_open boolean not null default false;
+-- Salaires : chaque expédition reverse à ses participants une part de la valeur de son butin
+-- (en %, selon le rang). Le salaire fixe par rang, le taux horaire et le bonus coffre disparaissent :
+-- le butin dit déjà ce que l'expédition a rapporté.
+alter table public.settings add column if not exists share_mineure int not null default 40
+  check (share_mineure between 0 and 100);
+alter table public.settings add column if not exists share_majeure int not null default 50
+  check (share_majeure between 0 and 100);
+alter table public.settings add column if not exists share_legendaire int not null default 60
+  check (share_legendaire between 0 and 100);
+alter table public.settings drop column if exists pay_mineure;
+alter table public.settings drop column if exists pay_majeure;
+alter table public.settings drop column if exists pay_legendaire;
+alter table public.settings drop column if exists pay_per_hour;
+alter table public.settings drop column if exists chest_bonus_pct;
 
 -- Ressources du stock
 create table if not exists public.resources (
@@ -572,6 +584,38 @@ create table if not exists public.locker_items (
 );
 create index if not exists locker_items_user_idx on public.locker_items (user_id, happened_on desc);
 
+-- Demandes des membres.
+-- Changement de branche (kind « branche ») : changer de branche principale, rejoindre une branche en plus
+-- ou en quitter une. Le chef de la branche visée ou la Gérance décide.
+-- Changement de grade (kind « grade ») : demandé par le membre ou proposé par son chef de branche.
+-- La Gérance décide.
+create table if not exists public.member_requests (
+  id            uuid primary key default gen_random_uuid(),
+  user_id       uuid not null references public.profiles(id) on delete cascade,
+  kind          text not null check (kind in ('branche', 'grade')),
+  action        text check (action in ('changer', 'rejoindre', 'quitter')),
+  branch        text references public.branches(id) on delete cascade,
+  from_branch   text references public.branches(id) on delete set null,
+  keep_old      boolean not null default false,
+  grade         text check (grade is null or char_length(grade) between 1 and 40),
+  old_grade     text not null default '',
+  message       text not null default '' check (char_length(message) <= 600),
+  status        text not null default 'en_attente'
+                check (status in ('en_attente', 'acceptee', 'refusee', 'annulee')),
+  created_by    uuid default auth.uid() references public.profiles(id) on delete set null,
+  decided_by    uuid references public.profiles(id) on delete set null,
+  decided_at    timestamptz,
+  decision_note text not null default '' check (char_length(decision_note) <= 600),
+  created_at    timestamptz not null default now(),
+  check ((kind = 'branche' and action is not null and branch is not null and grade is null)
+      or (kind = 'grade' and grade is not null and action is null and branch is null))
+);
+create index if not exists member_requests_user_idx on public.member_requests (user_id, created_at desc);
+create index if not exists member_requests_pending_idx on public.member_requests (status, kind, branch);
+-- Une seule demande en attente par personne et par branche visée (et une seule demande de grade)
+create unique index if not exists member_requests_one_pending on public.member_requests (user_id, kind, coalesce(branch, ''))
+  where status = 'en_attente';
+
 -- Ancien vocabulaire : les notifications et le journal déjà enregistrés passent de « candidature » à « inscription ».
 update public.notifications
    set kind = 'inscription', title = replace(title, 'Nouvelle candidature : ', 'Nouvelle inscription : '),
@@ -729,20 +773,71 @@ language sql stable security definer set search_path = public as $$
   select coalesce(sum(amount), 0)::bigint from public.treasury;
 $$;
 
--- Salaire d'une participation, selon les paramètres de la gérance
-create or replace function public.participation_pay(p_tier text, p_minutes int, p_chest boolean,
-                                                    p_leader boolean, p_absent boolean, p_rating int)
-returns bigint language sql stable security definer set search_path = public as $$
-  select case when coalesce(p_absent, false) then 0::bigint else round(
-      ( case p_tier when 'majeure' then s.pay_majeure when 'legendaire' then s.pay_legendaire
-                    else s.pay_mineure end
-        + s.pay_per_hour * coalesce(p_minutes, 0) / 60.0 )
-      * ( case p_rating when 1 then s.rate_1 when 2 then s.rate_2 when 4 then s.rate_4
-                        when 5 then s.rate_5 else s.rate_3 end ) / 100.0
-      * ( case when coalesce(p_chest, false) then 1 + s.chest_bonus_pct / 100.0 else 1 end )
-      * ( case when coalesce(p_leader, false) then 1 + s.leader_bonus_pct / 100.0 else 1 end )
-    )::bigint end
+-- Salaires : chaque expédition clôturée reverse à ses participants une part de la valeur de son butin.
+-- L'ancien calcul (salaire fixe par rang) est remplacé.
+drop function if exists public.participation_pay(text, int, boolean, boolean, boolean, int);
+
+-- Valeur du butin d'une expédition, aux prix actuels de l'entrepôt (ressources qui se revendent)
+create or replace function public.expedition_loot_value(p_exp uuid) returns bigint
+language sql stable security definer set search_path = public as $$
+  select coalesce(sum(el.quantity::bigint * r.price), 0)::bigint
+  from public.expedition_loot el
+  join public.resources r on r.id = el.resource_id
+  where el.expedition_id = p_exp and r.sellable;
+$$;
+
+-- Part du butin reversée aux participants (en %), selon le rang de l'expédition
+create or replace function public._share_pct(p_tier text) returns int
+language sql stable security definer set search_path = public as $$
+  select case p_tier when 'majeure' then s.share_majeure when 'legendaire' then s.share_legendaire
+                     else s.share_mineure end
   from public.settings s where s.id = 1;
+$$;
+
+-- Salaire de chaque participant : la part du butin, partagée selon un poids.
+-- Poids = effet de l'avis (3 sur 5 sans avis) × bonus du chef d'expédition. Un absent pèse 0.
+-- Les montants sont arrondis à l'unité inférieure, puis les Ryō restants vont un par un aux plus gros restes :
+-- la somme des salaires est exactement la part prévue.
+create or replace function public.expedition_shares(p_exp uuid)
+returns table (user_id uuid, weight numeric, amount bigint)
+language sql stable security definer set search_path = public as $$
+  with s as (select * from public.settings where id = 1),
+  w as (
+    select ep.user_id,
+           case when ep.absent then 0::numeric else
+             (case r.rating when 1 then s.rate_1 when 2 then s.rate_2 when 4 then s.rate_4
+                            when 5 then s.rate_5 else s.rate_3 end)::numeric / 100
+             * (case when ep.is_leader then 1 + s.leader_bonus_pct / 100.0 else 1 end) end as wt
+    from public.expedition_participants ep
+    cross join s
+    left join public.participation_reviews r on r.expedition_id = ep.expedition_id and r.user_id = ep.user_id
+    where ep.expedition_id = p_exp),
+  pool as (select round(public.expedition_loot_value(e.id) * public._share_pct(e.tier) / 100.0) as v
+           from public.expeditions e where e.id = p_exp),
+  tot as (select coalesce(sum(wt), 0) as t from w),
+  ex as (select w.user_id, w.wt,
+                case when tot.t > 0 then pool.v * w.wt / tot.t else 0 end as exact
+         from w cross join pool cross join tot),
+  fl as (select ex.*, floor(ex.exact) as base,
+                row_number() over (order by ex.exact - floor(ex.exact) desc, ex.wt desc, ex.user_id) as rn
+         from ex),
+  rest as (select coalesce((select v from pool), 0) - coalesce(sum(base), 0) as n from fl where wt > 0)
+  select fl.user_id, round(fl.wt, 4),
+         (fl.base + case when fl.wt > 0 and fl.rn <= (select n from rest) then 1 else 0 end)::bigint
+  from fl;
+$$;
+
+-- Résumé du calcul pour une expédition : valeur du butin, part en %, somme partagée, présents
+create or replace function public.expedition_pay_info(p_exp uuid) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object(
+    'loot_value', public.expedition_loot_value(e.id),
+    'share_pct', public._share_pct(e.tier),
+    'pool', round(public.expedition_loot_value(e.id) * public._share_pct(e.tier) / 100.0)::bigint,
+    'present', (select count(*) from public.expedition_participants ep where ep.expedition_id = e.id and not ep.absent),
+    'paid', (select coalesce(sum(ep.pay_amount), 0) from public.expedition_participants ep
+             where ep.expedition_id = e.id and ep.payroll_id is not null))
+  from public.expeditions e where e.id = p_exp;
 $$;
 
 -- ═════════════════════════════ DÉCLENCHEURS ═══════════════════════════════
@@ -800,6 +895,11 @@ begin
       (select coalesce(array_agg(id), '{}') from public.profiles where status = 'actif' and role = 'gerance'),
       'inscription', 'Nouvelle inscription : ' || v_display,
       'Une inscription attend ta validation.', '#/gerance/inscriptions');
+    perform public._notify_many(
+      (select coalesce(array_agg(id), '{}') from public.profiles
+       where status = 'actif' and role = 'chef' and branch = any(v_wishes)),
+      'inscription', 'Nouvelle inscription : ' || v_display,
+      'Cette personne souhaite rejoindre ta branche. Tu peux valider son inscription.', '#/demandes');
     perform public._log('membre.inscription', 'a envoyé son inscription',
                         '#/gerance/inscriptions', 'gerance', null, new.id);
   end if;
@@ -1125,21 +1225,44 @@ begin
 end $$;
 
 drop function if exists public.approve_member(uuid, text, text, text);
+-- Validation d'une inscription.
+-- La Gérance choisit tout : branches, rôle, grade.
+-- Un chef de branche accueille dans sa branche une personne qui l'a souhaitée : elle y entre comme membre,
+-- sans grade. Les autres branches qu'elle a souhaitées deviennent des demandes « rejoindre »,
+-- que leurs chefs décident.
 create or replace function public.approve_member(p_user uuid, p_branch text, p_role text default 'membre',
                                                  p_grade text default '', p_branches text[] default null)
 returns void language plpgsql security definer set search_path = public as $$
 declare
-  me public.profiles := public._gerance();
-  t  public.profiles;
+  me      public.profiles := public._me();
+  t       public.profiles;
+  v_ger   boolean := me.role = 'gerance';
   v_new   text[];
   v_names text;
+  v_w     text;
+  v_bname text;
 begin
+  if not v_ger and me.role <> 'chef' then
+    raise exception 'Action réservée à la Gérance et aux chefs de branche.';
+  end if;
   select * into t from public.profiles where id = p_user for update;
   if t.id is null then raise exception 'Membre introuvable.'; end if;
   if p_branch is not null and not exists (select 1 from public.branches where id = p_branch) then
     raise exception 'Branche inconnue.';
   end if;
   if coalesce(p_role, 'membre') not in ('membre', 'chef', 'gerance') then raise exception 'Rôle inconnu.'; end if;
+  if not v_ger then
+    if t.status <> 'en_attente' then raise exception 'Cette inscription n''est plus en attente.'; end if;
+    if p_branch is distinct from me.branch then
+      raise exception 'Tu peux seulement accueillir quelqu''un dans ta branche.';
+    end if;
+    if not (me.branch = any(coalesce(t.branch_wishes, '{}'))) then
+      raise exception 'Cette personne n''a pas demandé ta branche.';
+    end if;
+    p_role := 'membre';
+    p_grade := '';
+    p_branches := array[me.branch];
+  end if;
   update public.profiles
      set status = 'actif', branch = p_branch,
          branches = case when p_branch is null then '{}' else coalesce(p_branches, '{}') end,
@@ -1157,20 +1280,259 @@ begin
            case when cardinality(v_new) > 1 then ' (branches ' || v_names || ')'
                 when cardinality(v_new) = 1 then ' (branche ' || v_names || ')' else '' end),
     '#/casier/' || p_user);
+  -- Accueil par un chef : les autres branches souhaitées attendent l'accord de leurs chefs
+  if not v_ger then
+    foreach v_w in array coalesce(t.branch_wishes, '{}') loop
+      continue when v_w = me.branch;
+      insert into public.member_requests (user_id, kind, action, branch, from_branch, message, created_by)
+      values (p_user, 'branche', 'rejoindre', v_w, me.branch, 'Branche demandée à l''inscription.', p_user)
+      on conflict do nothing;
+      select name into v_bname from public.branches where id = v_w;
+      perform public._notify_many(public._request_deciders(v_w, p_user, false), 'demande',
+        t.display_name || ' veut rejoindre la branche ' || v_bname,
+        'Branche demandée à l''inscription. ' || t.display_name || ' fait déjà partie de la branche '
+          || (select name from public.branches where id = me.branch) || '.',
+        '#/demandes');
+    end loop;
+  end if;
 end $$;
 
+-- Refus d'une inscription. La Gérance refuse le compte. Un chef retire seulement sa branche des souhaits :
+-- la personne reste en attente pour les autres branches demandées, ou passe en refusée s'il n'en reste aucune.
 create or replace function public.reject_member(p_user uuid) returns void
 language plpgsql security definer set search_path = public as $$
 declare
-  me public.profiles := public._gerance();
-  t  public.profiles;
+  me     public.profiles := public._me();
+  t      public.profiles;
+  v_left text[];
 begin
+  if me.role not in ('gerance', 'chef') then
+    raise exception 'Action réservée à la Gérance et aux chefs de branche.';
+  end if;
   select * into t from public.profiles where id = p_user for update;
   if t.id is null then raise exception 'Membre introuvable.'; end if;
   if t.status <> 'en_attente' then raise exception 'Cette personne n''est pas en attente.'; end if;
+  if me.role = 'chef' then
+    if not (me.branch = any(coalesce(t.branch_wishes, '{}'))) then
+      raise exception 'Cette personne n''a pas demandé ta branche.';
+    end if;
+    v_left := array_remove(t.branch_wishes, me.branch);
+    update public.profiles
+       set branch_wishes = v_left, branch_wish = v_left[1],
+           status = case when cardinality(v_left) = 0 then 'refuse' else status end
+     where id = p_user;
+    perform public._log('membre.refuse',
+      format('a refusé %s pour la branche %s', t.display_name, (select name from public.branches where id = me.branch)),
+      '#/gerance/inscriptions', 'gerance');
+    return;
+  end if;
   update public.profiles set status = 'refuse' where id = p_user;
   perform public._log('membre.refuse', format('a refusé l''inscription de %s', t.display_name),
                       '#/gerance/inscriptions', 'gerance');
+end $$;
+
+-- ───────────────────────── Demandes des membres ─────────────────────────
+
+-- Qui décide d'une demande de branche : les chefs de la branche visée, sinon la Gérance
+-- (la Gérance seule quand p_gerance_only, par exemple un chef qui veut changer de branche).
+create or replace function public._request_deciders(p_branch text, p_user uuid, p_gerance_only boolean default false)
+returns uuid[] language sql stable security definer set search_path = public as $$
+  select case
+    when not coalesce(p_gerance_only, false) and exists (
+      select 1 from public.profiles where status = 'actif' and role = 'chef' and branch = p_branch and id <> p_user)
+    then (select array_agg(id) from public.profiles
+          where status = 'actif' and role = 'chef' and branch = p_branch and id <> p_user)
+    else (select coalesce(array_agg(id), '{}') from public.profiles
+          where status = 'actif' and role = 'gerance' and id <> p_user) end;
+$$;
+
+-- Texte d'une demande de branche : « passer dans la branche Vestiges », « rejoindre », « quitter »
+create or replace function public._request_text(p_action text, p_branch text) returns text
+language sql stable security definer set search_path = public as $$
+  select case p_action when 'changer' then 'passer dans la branche ' when 'rejoindre' then 'rejoindre la branche '
+                       else 'quitter la branche ' end || coalesce((select name from public.branches where id = p_branch), '?');
+$$;
+
+-- Demande de changement de branche, faite par le membre lui-même.
+-- changer : la branche visée devient la principale (l'ancienne est quittée, sauf si p_keep_old)
+-- rejoindre : une branche en plus ; quitter : une branche en plus, jamais la principale.
+create or replace function public.request_branch(p_action text, p_branch text, p_keep_old boolean default false,
+                                                 p_message text default '') returns uuid
+language plpgsql security definer set search_path = public as $$
+declare
+  me     public.profiles := public._me();
+  v_id   uuid;
+  v_name text;
+  v_msg  text := left(btrim(coalesce(p_message, '')), 600);
+begin
+  if me.role = 'gerance' then raise exception 'La Gérance change ses branches dans Gérance → Rôles.'; end if;
+  if p_action not in ('changer', 'rejoindre', 'quitter') then raise exception 'Demande inconnue.'; end if;
+  select name into v_name from public.branches where id = p_branch;
+  if v_name is null then raise exception 'Branche inconnue.'; end if;
+  if p_action = 'changer' and p_branch = me.branch then raise exception 'C''est déjà ta branche principale.'; end if;
+  if p_action = 'rejoindre' and p_branch = any(me.branches) then
+    raise exception 'Tu fais déjà partie de la branche %.', v_name;
+  end if;
+  if p_action = 'quitter' then
+    if not (p_branch = any(me.branches)) then raise exception 'Tu ne fais pas partie de la branche %.', v_name; end if;
+    if p_branch = me.branch then
+      raise exception 'Pour quitter ta branche principale, demande à passer dans une autre branche.';
+    end if;
+  end if;
+  if p_action = 'changer' and exists (select 1 from public.member_requests where user_id = me.id and kind = 'branche'
+                                       and action = 'changer' and status = 'en_attente') then
+    raise exception 'Tu as déjà une demande de changement de branche en attente.';
+  end if;
+  if exists (select 1 from public.member_requests where user_id = me.id and kind = 'branche' and branch = p_branch
+             and status = 'en_attente') then
+    raise exception 'Tu as déjà une demande en attente pour la branche %.', v_name;
+  end if;
+  insert into public.member_requests (user_id, kind, action, branch, from_branch, keep_old, message, created_by)
+  values (me.id, 'branche', p_action, p_branch, me.branch, p_action = 'changer' and coalesce(p_keep_old, false),
+          v_msg, me.id)
+  returning id into v_id;
+  perform public._notify_many(public._request_deciders(p_branch, me.id, me.role = 'chef' and p_action = 'changer'),
+    'demande', me.display_name || ' demande à ' || public._request_text(p_action, p_branch),
+    coalesce(nullif(v_msg, ''), 'Une demande attend ta décision.'), '#/demandes');
+  return v_id;
+end $$;
+
+-- Demande de grade : le membre pour lui-même, ou son chef de branche pour lui. La Gérance décide.
+create or replace function public.request_grade(p_grade text, p_user uuid default null, p_message text default '')
+returns uuid language plpgsql security definer set search_path = public as $$
+declare
+  me    public.profiles := public._me();
+  t     public.profiles;
+  v_g   text := btrim(coalesce(p_grade, ''));
+  v_msg text := left(btrim(coalesce(p_message, '')), 600);
+  v_id  uuid;
+begin
+  if me.role = 'gerance' then raise exception 'La Gérance change les grades directement dans Gérance → Rôles.'; end if;
+  select * into t from public.profiles where id = coalesce(p_user, me.id);
+  if t.id is null or t.status <> 'actif' then raise exception 'Membre introuvable.'; end if;
+  if t.id <> me.id and not (me.role = 'chef' and t.branch = me.branch) then
+    raise exception 'Tu peux proposer un grade seulement pour un membre de ta branche.';
+  end if;
+  if t.role = 'gerance' then raise exception 'Le grade de la Gérance se change dans Gérance → Rôles.'; end if;
+  if char_length(v_g) = 0 then raise exception 'Indique le grade demandé.'; end if;
+  if char_length(v_g) > 40 then raise exception 'Un grade fait 40 caractères au plus.'; end if;
+  if public._fold(v_g) = public._fold(coalesce(t.grade, '')) then
+    raise exception '%', case when t.id = me.id then 'Tu as déjà ce grade.' else t.display_name || ' a déjà ce grade.' end;
+  end if;
+  if exists (select 1 from public.member_requests where user_id = t.id and kind = 'grade' and status = 'en_attente') then
+    raise exception 'Une demande de grade est déjà en attente pour %.',
+      case when t.id = me.id then 'toi' else t.display_name end;
+  end if;
+  insert into public.member_requests (user_id, kind, grade, old_grade, message, created_by)
+  values (t.id, 'grade', v_g, coalesce(t.grade, ''), v_msg, me.id)
+  returning id into v_id;
+  perform public._notify_many(public._request_deciders(null, t.id, true), 'demande',
+    'Grade : ' || t.display_name || ' → ' || v_g,
+    case when t.id <> me.id then 'Proposé par ' || me.display_name || '. ' else '' end
+      || coalesce(nullif(v_msg, ''), 'Une demande de grade attend ta décision.'), '#/demandes');
+  if t.id <> me.id then
+    perform public._notify(t.id, 'demande', 'Proposition de grade : ' || v_g,
+      me.display_name || ' propose de te faire passer ' || v_g || '. La Gérance doit valider.', '#/demandes');
+  end if;
+  return v_id;
+end $$;
+
+-- Réponse à une demande. Grade : la Gérance. Branche : le chef de la branche visée ou la Gérance
+-- (la Gérance seule pour un chef qui veut changer de branche : il ne dirige plus sa branche après).
+create or replace function public.decide_request(p_id uuid, p_accept boolean, p_note text default '')
+returns void language plpgsql security definer set search_path = public as $$
+declare
+  me      public.profiles := public._me();
+  r       public.member_requests;
+  t       public.profiles;
+  v_name  text;
+  v_note  text := left(btrim(coalesce(p_note, '')), 600);
+  v_what  text;
+  v_title text;
+  v_body  text;
+begin
+  select * into r from public.member_requests where id = p_id for update;
+  if r.id is null then raise exception 'Demande introuvable.'; end if;
+  if r.status <> 'en_attente' then raise exception 'Cette demande a déjà reçu une réponse.'; end if;
+  select * into t from public.profiles where id = r.user_id for update;
+  select name into v_name from public.branches where id = r.branch;
+  if r.kind = 'grade' then
+    if me.role <> 'gerance' then raise exception 'Seule la Gérance valide les changements de grade.'; end if;
+    v_what := 'passer ' || r.grade;
+  else
+    if r.user_id = me.id then raise exception 'Tu ne peux pas décider de ta propre demande.'; end if;
+    if not (me.role = 'gerance'
+            or (me.role = 'chef' and me.branch = r.branch and not (t.role = 'chef' and r.action = 'changer'))) then
+      raise exception '%', case when t.role = 'chef' and r.action = 'changer'
+                                then 'Un chef qui change de branche : seule la Gérance décide.'
+                                else 'Seuls le chef de la branche ' || v_name || ' et la Gérance décident de cette demande.' end;
+    end if;
+    v_what := public._request_text(r.action, r.branch);
+  end if;
+  if p_accept then
+    if t.status <> 'actif' then raise exception 'Ce compte n''est plus actif : refuse la demande.'; end if;
+    if r.kind = 'grade' then
+      update public.profiles set grade = r.grade where id = t.id;
+      v_title := 'Nouveau grade : ' || r.grade;
+      v_body := 'La Gérance a validé ton passage au grade ' || r.grade || '.';
+    elsif r.action = 'changer' then
+      if t.branch is distinct from r.branch then
+        update public.profiles
+           set branches = (case when r.keep_old then t.branches else array_remove(t.branches, t.branch) end) || r.branch,
+               branch = r.branch,
+               role = case when t.role = 'chef' then 'membre' else t.role end
+         where id = t.id;
+      end if;
+      v_title := 'Tu passes dans la branche ' || v_name;
+      v_body := 'Ta demande est acceptée : ' || v_name || ' est maintenant ta branche principale.'
+        || case when t.role = 'chef' then ' Tu n''es plus chef de branche.' else '' end;
+    elsif r.action = 'rejoindre' then
+      update public.profiles set branches = t.branches || r.branch where id = t.id;
+      v_title := 'Tu rejoins la branche ' || v_name;
+      v_body := 'Ta demande est acceptée : tu fais maintenant partie de la branche ' || v_name || '.';
+    else
+      if r.branch = t.branch then
+        raise exception '% est maintenant sa branche principale : passe par Gérance → Rôles.', v_name;
+      end if;
+      update public.profiles set branches = array_remove(t.branches, r.branch) where id = t.id;
+      v_title := 'Tu quittes la branche ' || v_name;
+      v_body := 'Ta demande est acceptée : tu ne fais plus partie de la branche ' || v_name || '.';
+    end if;
+  else
+    v_title := 'Demande refusée';
+    v_body := 'Ta demande pour ' || v_what || ' est refusée'
+      || case when v_note <> '' then ' : ' || v_note else '.' end;
+  end if;
+  update public.member_requests
+     set status = case when p_accept then 'acceptee' else 'refusee' end,
+         decided_by = me.id, decided_at = now(), decision_note = v_note
+   where id = r.id;
+  perform public._notify(r.user_id, 'demande', v_title, v_body, '#/demandes');
+  if r.created_by is not null and r.created_by <> r.user_id and r.created_by <> me.id then
+    perform public._notify(r.created_by, 'demande',
+      case when p_accept then 'Proposition acceptée' else 'Proposition refusée' end,
+      t.display_name || ' : ' || v_what || case when p_accept then ', c''est validé.' else ', refusé.' end
+        || case when not p_accept and v_note <> '' then ' ' || v_note else '' end, '#/demandes');
+  end if;
+  perform public._log(case when p_accept then 'demande.acceptee' else 'demande.refusee' end,
+    format('a %s que %s puisse %s', case when p_accept then 'accepté' else 'refusé' end, t.display_name, v_what),
+    '#/demandes', 'gerance');
+end $$;
+
+-- Annulation d'une demande en attente : la personne concernée, celui qui l'a faite, ou la Gérance
+create or replace function public.cancel_request(p_id uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare
+  me public.profiles := public._me();
+  r  public.member_requests;
+begin
+  select * into r from public.member_requests where id = p_id for update;
+  if r.id is null then raise exception 'Demande introuvable.'; end if;
+  if r.status <> 'en_attente' then raise exception 'Cette demande a déjà reçu une réponse.'; end if;
+  if r.user_id <> me.id and r.created_by is distinct from me.id and me.role <> 'gerance' then
+    raise exception 'Seule la personne qui a fait la demande peut l''annuler.';
+  end if;
+  update public.member_requests set status = 'annulee', decided_by = me.id, decided_at = now() where id = p_id;
 end $$;
 
 drop function if exists public.update_member(uuid, text, text, text, text);
@@ -2076,19 +2438,23 @@ begin
     '#/tresorerie');
 end $$;
 
--- Participations à payer (expéditions clôturées, pas encore payées)
+-- Participations à payer (expéditions clôturées, pas encore payées).
+-- Le montant est la part de chacun dans le butin de l'expédition (voir expedition_shares).
+drop function if exists public._unpaid_participations();
 create or replace function public._unpaid_participations()
 returns table (user_id uuid, expedition_id uuid, num bigint, title text, tier text, kind text,
                minutes int, chest boolean, is_leader boolean, absent boolean, rating int,
-               amount bigint, ended timestamptz)
+               amount bigint, ended timestamptz, loot_value bigint, share_pct int)
 language sql stable security definer set search_path = public as $$
   select ep.user_id, e.id, e.num, e.title, e.tier, e.kind, e.duration_minutes, e.chest_opened,
          ep.is_leader, ep.absent, r.rating,
-         public.participation_pay(e.tier, e.duration_minutes, e.chest_opened, ep.is_leader, ep.absent, r.rating),
-         coalesce(e.ended_at, e.closed_at)
+         coalesce(sh.amount, 0)::bigint,
+         coalesce(e.ended_at, e.closed_at),
+         public.expedition_loot_value(e.id), public._share_pct(e.tier)
   from public.expedition_participants ep
   join public.expeditions e on e.id = ep.expedition_id
   left join public.participation_reviews r on r.expedition_id = ep.expedition_id and r.user_id = ep.user_id
+  left join lateral (select x.amount from public.expedition_shares(e.id) x where x.user_id = ep.user_id) sh on true
   where e.status = 'cloturee' and ep.payroll_id is null;
 $$;
 
@@ -2135,7 +2501,8 @@ begin
     select u.user_id, sum(u.amount) as computed, count(*) as n,
            jsonb_agg(jsonb_build_object('expedition_id', u.expedition_id, 'num', u.num, 'title', u.title,
                      'tier', u.tier, 'minutes', u.minutes, 'chest', u.chest, 'leader', u.is_leader,
-                     'absent', u.absent, 'rating', u.rating, 'amount', u.amount) order by u.ended) as details
+                     'absent', u.absent, 'rating', u.rating, 'amount', u.amount,
+                     'loot_value', u.loot_value, 'share_pct', u.share_pct) order by u.ended) as details
     from public._unpaid_participations() u group by u.user_id
   ) c on c.user_id = x.user_id;
 
@@ -2194,20 +2561,22 @@ begin
   if p ? 'daily_tier' and p->>'daily_tier' not in ('mineure', 'majeure', 'legendaire') then
     raise exception 'Rang inconnu.';
   end if;
+  if exists (select 1 from unnest(array['share_mineure', 'share_majeure', 'share_legendaire']) k
+             where p ? k and (p->>k)::int not between 0 and 100) then
+    raise exception 'La part du butin reversée aux participants va de 0 à 100 %%.';
+  end if;
   update public.settings set
     section_name     = coalesce(nullif(btrim(p->>'section_name'), ''), section_name),
     currency         = coalesce(nullif(btrim(p->>'currency'), ''), currency),
     timezone         = coalesce(nullif(p->>'timezone', ''), timezone),
-    pay_mineure      = coalesce((p->>'pay_mineure')::int, pay_mineure),
-    pay_majeure      = coalesce((p->>'pay_majeure')::int, pay_majeure),
-    pay_legendaire   = coalesce((p->>'pay_legendaire')::int, pay_legendaire),
-    pay_per_hour     = coalesce((p->>'pay_per_hour')::int, pay_per_hour),
+    share_mineure    = coalesce((p->>'share_mineure')::int, share_mineure),
+    share_majeure    = coalesce((p->>'share_majeure')::int, share_majeure),
+    share_legendaire = coalesce((p->>'share_legendaire')::int, share_legendaire),
     rate_1           = coalesce((p->>'rate_1')::int, rate_1),
     rate_2           = coalesce((p->>'rate_2')::int, rate_2),
     rate_3           = coalesce((p->>'rate_3')::int, rate_3),
     rate_4           = coalesce((p->>'rate_4')::int, rate_4),
     rate_5           = coalesce((p->>'rate_5')::int, rate_5),
-    chest_bonus_pct  = coalesce((p->>'chest_bonus_pct')::int, chest_bonus_pct),
     leader_bonus_pct = coalesce((p->>'leader_bonus_pct')::int, leader_bonus_pct),
     treasury_reserve = coalesce((p->>'treasury_reserve')::bigint, treasury_reserve),
     daily_tier       = coalesce(nullif(p->>'daily_tier', ''), daily_tier),
@@ -2624,6 +2993,17 @@ begin
     'pending', case when p.role = 'gerance' and p.status = 'actif'
                     then (select count(*) from public.profiles where status = 'en_attente') else 0 end,
     'can_manage_stock', p.status = 'actif' and (p.role = 'gerance' or p.stock_manager),
+    -- Ce qui attend ma décision dans la page Demandes : toutes les demandes pour la Gérance
+    -- (les inscriptions ont leur propre compteur), les inscriptions et demandes de sa branche pour un chef
+    'to_validate', case
+      when p.status <> 'actif' then 0
+      when p.role = 'gerance' then (select count(*) from public.member_requests where status = 'en_attente')
+      when p.role = 'chef' then
+        (select count(*) from public.profiles x where x.status = 'en_attente' and p.branch = any(x.branch_wishes))
+        + (select count(*) from public.member_requests mr join public.profiles u on u.id = mr.user_id
+           where mr.status = 'en_attente' and mr.kind = 'branche' and mr.branch = p.branch and mr.user_id <> p.id
+             and not (u.role = 'chef' and mr.action = 'changer'))
+      else 0 end,
     'to_close', case when p.status = 'actif' then
                   (select count(*) from public.expeditions e where e.status = 'terminee'
                      and (p.role = 'gerance' or e.created_by = p.id
@@ -2769,11 +3149,11 @@ begin
                'rating',  case when v_manage or v_ger or ep.user_id = me.id then r.rating end,
                'comment', case when v_manage or v_ger or ep.user_id = me.id then r.comment end,
                'pay',     case when v_manage or v_ger or ep.user_id = me.id then
-                            coalesce(ep.pay_amount, public.participation_pay(e.tier, e.duration_minutes,
-                                     e.chest_opened, ep.is_leader, ep.absent, r.rating)) end)
+                            coalesce(ep.pay_amount, sh.amount, 0) end)
              order by ep.is_leader desc, ep.joined_at)
       from public.expedition_participants ep
       left join public.participation_reviews r on r.expedition_id = ep.expedition_id and r.user_id = ep.user_id
+      left join public.expedition_shares(p_id) sh on sh.user_id = ep.user_id
       where ep.expedition_id = p_id), '[]'::jsonb),
     'loot', coalesce((select jsonb_agg(jsonb_build_object('resource_id', r.id, 'name', r.name, 'icon', r.icon,
                                                           'quantity', l.quantity, 'price', r.price, 'sellable', r.sellable,
@@ -2818,10 +3198,13 @@ begin
     'locations', case when v_manage then coalesce((select jsonb_agg(jsonb_build_object('id', l.id, 'name', l.name)
                                                                     order by l.name)
                                                    from public.locations l), '[]'::jsonb) end,
-    'pay_rules', (select jsonb_build_object('chest_bonus_pct', s.chest_bonus_pct, 'leader_bonus_pct', s.leader_bonus_pct,
+    'pay_rules', (select jsonb_build_object('leader_bonus_pct', s.leader_bonus_pct,
                                             'rate_1', s.rate_1, 'rate_2', s.rate_2, 'rate_3', s.rate_3,
-                                            'rate_4', s.rate_4, 'rate_5', s.rate_5)
-                  from public.settings s where s.id = 1)
+                                            'rate_4', s.rate_4, 'rate_5', s.rate_5,
+                                            'share_mineure', s.share_mineure, 'share_majeure', s.share_majeure,
+                                            'share_legendaire', s.share_legendaire)
+                  from public.settings s where s.id = 1),
+    'pay_info', public.expedition_pay_info(p_id)
   );
 end $$;
 
@@ -2840,10 +3223,11 @@ begin
   return (
     with parts as (
       select e.*, ep.is_leader, ep.absent, ep.payroll_id, ep.pay_amount, r.rating, r.comment as review_comment,
-             public.participation_pay(e.tier, e.duration_minutes, e.chest_opened, ep.is_leader, ep.absent, r.rating) as estimate
+             coalesce(sh.amount, 0)::bigint as estimate
       from public.expedition_participants ep
       join public.expeditions e on e.id = ep.expedition_id
       left join public.participation_reviews r on r.expedition_id = ep.expedition_id and r.user_id = ep.user_id
+      left join lateral (select x.amount from public.expedition_shares(e.id) x where x.user_id = ep.user_id) sh on true
       where ep.user_id = t.id and e.status <> 'annulee'
     ),
     done as (select * from parts where status in ('terminee', 'cloturee') and not absent)
@@ -3282,7 +3666,8 @@ begin
                    jsonb_agg(jsonb_build_object('expedition_id', u.expedition_id, 'num', u.num, 'title', u.title,
                                                 'tier', u.tier, 'kind', u.kind, 'minutes', u.minutes, 'chest', u.chest,
                                                 'leader', u.is_leader, 'absent', u.absent, 'rating', u.rating,
-                                                'amount', u.amount, 'ended', u.ended) order by u.ended) as details
+                                                'amount', u.amount, 'ended', u.ended, 'loot_value', u.loot_value,
+                                                'share_pct', u.share_pct) order by u.ended) as details
             from public._unpaid_participations() u
             join public.profiles p on p.id = u.user_id
             group by u.user_id) c), '[]'::jsonb),
@@ -3423,6 +3808,24 @@ begin
                       case p.role when 'gerance' then 0 when 'chef' then 1 else 2 end, p.display_name)
       from public.profiles p where p.status <> 'en_attente'), '[]'::jsonb),
     'settings', (select to_jsonb(s) from public.settings s where s.id = 1),
+    -- Salaires et revenus des 30 derniers jours (expéditions clôturées) : ce que le butin vaut,
+    -- ce qui revient aux participants (payé ou à payer), ce qui reste à la section
+    'pay_stats', (
+      select jsonb_build_object(
+        'expeditions', count(*),
+        'loot', coalesce(sum(public.expedition_loot_value(e.id)), 0),
+        'wages', coalesce(sum((select coalesce(sum(coalesce(ep.pay_amount, sh.amount, 0)), 0)
+                               from public.expedition_participants ep
+                               left join public.expedition_shares(e.id) sh on sh.user_id = ep.user_id
+                               where ep.expedition_id = e.id)), 0),
+        'sales', (select coalesce(sum(x.total), 0) from public.sales x
+                  where x.cancelled_at is null and x.created_at > now() - interval '30 days'),
+        'paid', (select coalesce(sum(pr.total_salaries), 0) from public.payrolls pr
+                 where pr.created_at > now() - interval '30 days'),
+        'economy', (select coalesce(sum(pr.economy_amount), 0) from public.payrolls pr
+                    where pr.created_at > now() - interval '30 days'))
+      from public.expeditions e
+      where e.status = 'cloturee' and coalesce(e.closed_at, e.ended_at) > now() - interval '30 days'),
     'heartbeat', (select to_jsonb(h) from public.heartbeat h where h.id = 1),
     'resources', coalesce((select jsonb_agg(to_jsonb(r) order by r.sort_order, r.name) from public.resources r), '[]'::jsonb),
     'branches', coalesce((select jsonb_agg(to_jsonb(b) order by b.sort_order) from public.branches b), '[]'::jsonb),
@@ -3552,6 +3955,74 @@ begin
   );
 end $$;
 
+-- ───────────────────────── Demandes des membres ─────────────────────────
+create or replace function public._req_json(r public.member_requests) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select to_jsonb(r) || jsonb_build_object(
+    'user', public._mini(r.user_id),
+    'author', case when r.created_by is distinct from r.user_id then public._mini(r.created_by) end,
+    'decider', public._mini(r.decided_by));
+$$;
+
+-- Page Demandes : mes demandes, ce que je peux décider (chef ou Gérance), les inscriptions de ma branche
+create or replace function public.get_requests() returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare
+  me     public.profiles := public._me();
+  v_ger  boolean := me.role = 'gerance';
+  v_chef boolean := me.role = 'chef';
+begin
+  return jsonb_build_object(
+    'mine', coalesce((
+      select jsonb_agg(public._req_json(r) order by r.created_at desc)
+      from public.member_requests r
+      where r.id in (select x.id from public.member_requests x where x.user_id = me.id or x.created_by = me.id
+                     order by x.created_at desc limit 40)), '[]'::jsonb),
+    'to_decide', coalesce((
+      select jsonb_agg(public._req_json(r) || jsonb_build_object('user_branches', u.branches, 'user_branch', u.branch,
+                                                                 'user_grade', u.grade, 'user_role', u.role)
+                       order by r.created_at)
+      from public.member_requests r join public.profiles u on u.id = r.user_id
+      where r.status = 'en_attente' and r.user_id <> me.id
+        and (v_ger or (v_chef and r.kind = 'branche' and r.branch = me.branch
+                       and not (u.role = 'chef' and r.action = 'changer')))), '[]'::jsonb),
+    -- Pour un chef : ce qui concerne sa branche mais que la Gérance décide
+    'watch', case when v_chef then coalesce((
+      select jsonb_agg(public._req_json(r) order by r.created_at)
+      from public.member_requests r join public.profiles u on u.id = r.user_id
+      where r.status = 'en_attente' and r.user_id <> me.id and r.created_by is distinct from me.id
+        and ((r.kind = 'grade' and u.branch = me.branch)
+             or (r.kind = 'branche' and r.branch = me.branch and u.role = 'chef' and r.action = 'changer'))), '[]'::jsonb)
+      else '[]'::jsonb end,
+    'history', case when v_ger or v_chef then coalesce((
+      select jsonb_agg(public._req_json(r) order by r.decided_at desc)
+      from public.member_requests r
+      where r.id in (select x.id from public.member_requests x join public.profiles u on u.id = x.user_id
+                     where x.status in ('acceptee', 'refusee')
+                       and (v_ger or (x.kind = 'branche' and x.branch = me.branch)
+                            or (x.kind = 'grade' and u.branch = me.branch))
+                     order by x.decided_at desc limit 20)), '[]'::jsonb)
+      else '[]'::jsonb end,
+    'inscriptions', case when v_ger or v_chef then coalesce((
+      select jsonb_agg(public._mini(p.id) || jsonb_build_object('wishes', p.branch_wishes, 'created_at', p.created_at)
+                       order by p.created_at)
+      from public.profiles p
+      where p.status = 'en_attente' and (v_ger or me.branch = any(p.branch_wishes))), '[]'::jsonb)
+      else '[]'::jsonb end,
+    'members', case when v_chef then coalesce((
+      select jsonb_agg(public._mini(p.id) order by p.display_name)
+      from public.profiles p
+      where p.status = 'actif' and p.branch = me.branch and p.id <> me.id and p.role <> 'gerance'), '[]'::jsonb)
+      else '[]'::jsonb end,
+    'grades', coalesce((select jsonb_agg(x.g order by x.g)
+                        from (select distinct p.grade as g from public.profiles p
+                              where p.status = 'actif' and p.grade <> '') x), '[]'::jsonb),
+    'can', jsonb_build_object('ask', not v_ger, 'propose', v_chef, 'inscriptions', v_ger or v_chef,
+                              'grades', v_ger, 'decide', v_ger or v_chef),
+    'me', jsonb_build_object('branch', me.branch, 'branches', me.branches, 'grade', me.grade, 'role', me.role)
+  );
+end $$;
+
 -- ═════════════════════════════ SÉCURITÉ (RLS) ═════════════════════════════
 -- Toutes les écritures sensibles passent par les fonctions ci-dessus.
 -- Les tables ne sont lisibles que par les membres actifs (sauf exceptions).
@@ -3564,7 +4035,7 @@ declare
                          'expedition_participants','participation_reviews','expedition_loot','riddles','sales',
                          'sale_items','stock_movements','treasury','payroll_lines','chronicles','scout_reports',
                          'posts','supply_requests','notifications','activity_log','heartbeat','price_history',
-                         'planning','section_relations','relation_events','locker_items'];
+                         'planning','section_relations','relation_events','locker_items','member_requests'];
 begin
   foreach t in array tables loop
     execute format('alter table public.%I enable row level security', t);
@@ -3665,6 +4136,13 @@ create policy "lecture" on public.relation_events for select to authenticated us
 -- Les écritures passent par save_locker_item et delete_locker_item.
 create policy "lecture" on public.locker_items for select to authenticated
   using (public.is_active() and (not is_private or user_id = auth.uid() or public.is_gerance()));
+
+-- Demandes des membres : la personne concernée, celui qui l'a faite, le chef de la branche visée
+-- (ou de la branche du membre pour un grade) et la Gérance. Les écritures passent par les fonctions.
+create policy "lecture" on public.member_requests for select to authenticated
+  using (public.is_active() and (user_id = auth.uid() or created_by = auth.uid() or public.is_gerance()
+         or (kind = 'branche' and public.is_chef_of(branch))
+         or (kind = 'grade' and public.is_chef_of((select p.branch from public.profiles p where p.id = user_id)))));
 
 -- Demandes à l'entrepôt
 create policy "lecture" on public.supply_requests for select to authenticated using (public.is_active());

@@ -22,6 +22,7 @@ const ROUTES = [
   { re: /^\/casier$/, page: 'locker', title: 'Mon casier', nav: 'casier' },
   { re: new RegExp(`^/casier/${UUID}$`), page: 'locker', title: 'Casier', nav: 'membres', parent: ['Membres', '#/membres'] },
   { re: /^\/membres$/, page: 'members', title: 'Membres', nav: 'membres' },
+  { re: /^\/demandes$/, page: 'requests', title: 'Demandes', nav: 'demandes' },
   { re: /^\/entrepot$/, page: 'stock', title: 'Entrepôt', nav: 'entrepot' },
   { re: /^\/tresorerie$/, page: 'treasury', title: 'Trésorerie', nav: 'tresorerie' },
   { re: /^\/atlas$/, page: 'atlas', title: 'Atlas des lieux', nav: 'atlas' },
@@ -136,6 +137,7 @@ function applyMe(me) {
   state.unread = Number(me.unread || 0);
   state.pending = Number(me.pending || 0);
   state.toClose = Number(me.to_close || 0);
+  state.toValidate = Number(me.to_validate || 0);
   state.canManageStock = !!me.can_manage_stock;
   document.title = state.settings?.section_name || 'Section Archéologique';
 }
@@ -144,7 +146,7 @@ async function refreshMe() {
   try {
     const me = await fetchMe();
     if (!me) return;
-    const sign = (p) => `${p.role}|${branchesOf(p).join(',')}|${p.status}|${p.display_name}|${p.avatar_hue}`;
+    const sign = (p) => `${p.role}|${branchesOf(p).join(',')}|${p.status}|${p.display_name}|${p.avatar_hue}|${p.grade || ''}`;
     const before = state.me ? sign(state.me) : '';
     applyMe(me);
     const after = sign(state.me);
@@ -200,13 +202,13 @@ function showMemberStatus() {
   if (p.status === 'en_attente') {
     showStatus({
       title: 'Inscription envoyée',
-      text: `Bienvenue, ${p.display_name}. La Gérance doit valider ton inscription et t'attribuer une branche. Cette page s'ouvrira toute seule dès que ce sera fait.`,
+      text: `Bienvenue, ${p.display_name}. Le chef d'une branche que tu as choisie, ou la Gérance, doit valider ton inscription. Cette page s'ouvrira toute seule dès que ce sera fait.`,
       extra: wishes.length ? html`<div class="wish-line"><span class="small muted">${wishes.length > 1 ? 'Branches souhaitées' : 'Branche souhaitée'}</span>
         ${join(wishes, (b) => html`<span class="branch-chip" style="--c:${safeColor(b.color)}"><i class="gem"></i>${b.name}</span>`)}</div>` : '',
       poll: true,
     });
   } else if (p.status === 'refuse') {
-    showStatus({ title: 'Inscription refusée', text: "La Gérance n'a pas validé ton inscription. Tu peux la contacter en jeu pour en parler." });
+    showStatus({ title: 'Inscription refusée', text: "Ton inscription n'a pas été validée. Tu peux contacter la Gérance en jeu pour en parler." });
   } else if (p.status === 'suspendu') {
     showStatus({ title: 'Compte suspendu', text: "Ton accès au registre est suspendu par la Gérance. Contacte-la en jeu pour en savoir plus." });
   } else {
@@ -262,6 +264,7 @@ function mountShell() {
         ${navLink('#/planning', 'planning', 'calendar', 'Planning')}
         ${navLink('#/casier', 'casier', 'locker', 'Mon casier')}
         ${navLink('#/membres', 'membres', 'users', 'Membres')}
+        ${navLink('#/demandes', 'demandes', 'swap', 'Demandes', raw('<span class="count" data-badge="toValidate" hidden></span>'))}
       </nav>
       <div class="nav-label">Richesses</div>
       <nav class="nav">
@@ -339,6 +342,7 @@ function updateBadges() {
   set('unread', state.unread);
   set('pending', state.pending);
   set('toClose', state.toClose);
+  set('toValidate', state.toValidate);
 }
 
 function setCrumbs(title, parent) {

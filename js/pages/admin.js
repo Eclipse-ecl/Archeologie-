@@ -63,22 +63,16 @@ function branchFields(main, also, who) {
 // Changements de rôles pas encore enregistrés (gardés si la page se recharge)
 const roleEdits = new Map();
 
-// Montant d'une participation, même calcul que la base (participation_pay)
-export function payFor(s, { tier, minutes, chest, leader, absent, rating }) {
-  if (absent) return 0;
-  const base = tier === 'majeure' ? s.pay_majeure : tier === 'legendaire' ? s.pay_legendaire : s.pay_mineure;
-  const rate = [0, s.rate_1, s.rate_2, s.rate_3, s.rate_4, s.rate_5][Number(rating) || 3];
-  return Math.round((Number(base) + (Number(s.pay_per_hour) * (Number(minutes) || 0)) / 60)
-    * (Number(rate) / 100)
-    * (chest ? 1 + Number(s.chest_bonus_pct) / 100 : 1)
-    * (leader ? 1 + Number(s.leader_bonus_pct) / 100 : 1));
-}
+// Part du butin d'un participant, même calcul que la base (expedition_shares) :
+// part du rang × valeur du butin, partagée selon le poids de chacun (avis × bonus du chef d'expédition).
+export const sharePct = (s, tier) => Number(tier === 'majeure' ? s.share_majeure : tier === 'legendaire' ? s.share_legendaire : s.share_mineure) || 0;
+export const rateFor = (s, rating) => (Number(s[`rate_${rating || 3}`]) || 0) / 100;
 
 function detailsList(details) {
   if (!details || !details.length) return html`<p class="xsmall faint">Aucune participation : prime libre.</p>`;
   return html`<ul class="list pay-details">${join(details, (x) => html`<li>
     <div class="grow" style="min-width:0"><a class="small" href="#/expedition/${x.expedition_id}"><b>n°${x.num}</b> ${x.title}</a>
-      <div class="xsmall faint row-wrap" style="gap:6px">${tierBadge(x.tier)}${x.minutes != null ? html`<span>${fmtDuration(x.minutes)}</span>` : ''}
+      <div class="xsmall faint row-wrap" style="gap:6px">${tierBadge(x.tier)}${x.loot_value != null ? html`<span>Butin ${money(x.loot_value)}${x.share_pct != null ? ` · ${num(x.share_pct)} %` : ''}</span>` : ''}${x.minutes != null ? html`<span>${fmtDuration(x.minutes)}</span>` : ''}
         ${x.chest ? html`<span class="gold">Coffre</span>` : ''}${x.leader ? html`<span>Chef d'expédition</span>` : ''}
         ${x.absent ? html`<span class="warn-text">Absent</span>` : x.rating ? stars(x.rating) : html`<span>Sans avis</span>`}</div></div>
     <b class="tnum nowrap">${money(x.amount)}</b></li>`)}</ul>`;
@@ -122,7 +116,7 @@ function inscriptionsTab(d) {
     <section class="card${d.pending.length ? ' glow' : ''}">
       <div class="card-h"><h2>${icon('user-plus')}Inscriptions en attente</h2>${d.pending.length ? html`<span class="badge gold">${d.pending.length} en attente</span>` : ''}</div>
       <div class="card-b">${d.pending.length ? html`
-        <p class="small muted">Choisis la branche principale et le rôle de chaque personne, ajoute d'autres branches si besoin, puis valide son inscription : elle a accès au site tout de suite.</p>
+        <p class="small muted">Choisis la branche principale et le rôle de chaque personne, ajoute d'autres branches si besoin, puis valide son inscription : elle a accès au site tout de suite. Les chefs peuvent aussi accueillir dans leur branche les personnes qui l'ont demandée, depuis la page Demandes.</p>
         <div class="stack mt">${join(d.pending, inscription)}</div>`
         : emptyState({ icon: 'user-plus', title: 'Aucune inscription en attente', text: "Chaque nouveau compte arrive ici. Il n'a pas accès au site tant que tu n'as pas validé son inscription.", small: true })}</div>
     </section>
@@ -565,8 +559,8 @@ const RATE_WORDS = ['', 'Décevant', 'Discret', 'Correct', 'Impliqué', 'Exempla
 
 function settingsTab(d) {
   const s = d.settings;
-  const n = (name, label, value, { suffix, min = 0, hint } = {}) => html`<div class="field"><label for="s-${name}">${label}</label>
-    <div class="input-group"><input class="input num" id="s-${name}" name="${name}" type="number" min="${min}" step="1" inputmode="numeric" data-num required value="${value}" data-input="sim">${suffix ? html`<span class="addon">${suffix}</span>` : ''}</div>
+  const n = (name, label, value, { suffix, min = 0, max, hint } = {}) => html`<div class="field"><label for="s-${name}">${label}</label>
+    <div class="input-group"><input class="input num" id="s-${name}" name="${name}" type="number" min="${min}"${max != null ? html` max="${max}"` : ''} step="1" inputmode="numeric" data-num required value="${value}" data-input="sim">${suffix ? html`<span class="addon">${suffix}</span>` : ''}</div>
     ${hint ? html`<span class="hint">${hint}</span>` : ''}</div>`;
   return html`<form class="grid g-main" data-form="settings" novalidate>
     <div class="stack-lg">
@@ -583,21 +577,20 @@ function settingsTab(d) {
           <span class="hint">Sinon, seuls la Gérance et les chefs de branche ajoutent des rendez-vous. Chacun peut toujours modifier ou annuler ce qu'il a ajouté.</span></div>
       </section>
       <section class="card"><div class="card-h"><h2>${icon('wallet')}Salaires</h2></div><div class="card-b form">
-        <p class="small muted">Salaire d'une participation = (base du rang + heures × taux horaire) × note de l'avis, puis les bonus coffre et chef d'expédition. Un absent touche 0.</p>
+        ${s.share_mineure == null ? html`<div class="notice warn">${icon('alert')}<div>La base n'est pas à jour : relance le script d'installation dans Supabase (SQL Editor, puis Run) avant de régler les salaires.</div></div>` : ''}
+        <p class="small muted">Chaque expédition clôturée reverse à ses participants une part de la valeur de son butin, aux prix de l'entrepôt. Le reste revient à la section. Les ressources qui ne se revendent pas ne comptent pas, et une expédition sans butin ne verse rien.</p>
         <div class="form-row three">
-          ${n('pay_mineure', 'Base Mineure', s.pay_mineure, { suffix: currency() })}
-          ${n('pay_majeure', 'Base Majeure', s.pay_majeure, { suffix: currency() })}
-          ${n('pay_legendaire', 'Base Légendaire', s.pay_legendaire, { suffix: currency() })}
+          ${n('share_mineure', 'Part Mineure', s.share_mineure, { suffix: '%', max: 100 })}
+          ${n('share_majeure', 'Part Majeure', s.share_majeure, { suffix: '%', max: 100 })}
+          ${n('share_legendaire', 'Part Légendaire', s.share_legendaire, { suffix: '%', max: 100 })}
         </div>
-        <div class="form-row three">
-          ${n('pay_per_hour', "Par heure d'expédition", s.pay_per_hour, { suffix: `${currency()} / h`, hint: '0 : la durée ne compte pas.' })}
-          ${n('chest_bonus_pct', 'Bonus coffre ouvert', s.chest_bonus_pct, { suffix: '%' })}
-          ${n('leader_bonus_pct', "Bonus chef d'expédition", s.leader_bonus_pct, { suffix: '%' })}
+        <div class="form-row">
+          ${n('leader_bonus_pct', "Bonus chef d'expédition", s.leader_bonus_pct, { suffix: '%', hint: 'Sa part pèse plus lourd que celle des autres.' })}
         </div>
-        <div class="field"><span class="label">Effet de l'avis du chef d'expédition (en % de la base)</span>
+        <div class="field"><span class="label">Poids de chaque participant selon l'avis du chef d'expédition</span>
           <div class="rate-grid">${join([1, 2, 3, 4, 5], (i) => html`<label><span class="row" style="gap:6px">${stars(i)}</span><span class="xsmall faint">${RATE_WORDS[i]}</span>
-            <span class="input-group"><input class="input num" name="rate_${i}" type="number" min="0" max="1000" step="1" data-num required value="${s[`rate_${i}`]}" data-input="sim" aria-label="Taux pour ${i} sur 5"><span class="addon">%</span></span></label>`)}</div>
-          <span class="hint">Sans avis, la participation compte comme 3 sur 5.</span></div>
+            <span class="input-group"><input class="input num" name="rate_${i}" type="number" min="0" max="1000" step="1" data-num required value="${s[`rate_${i}`]}" data-input="sim" aria-label="Poids pour ${i} sur 5"><span class="addon">%</span></span></label>`)}</div>
+          <span class="hint">La part à partager est répartie selon ces poids : à 150 %, on touche une fois et demie ce que touche un 100 %. Sans avis, la participation compte comme 3 sur 5. Un absent ne touche rien.</span></div>
       </div></section>
       <section class="card"><div class="card-h"><h2>${icon('coins')}Trésorerie, stock et expédition du jour</h2></div><div class="card-b form">
         <div class="form-row">
@@ -609,42 +602,79 @@ function settingsTab(d) {
       </div></section>
       <div><button class="btn btn-gold btn-lg" type="submit">${icon('check')}Enregistrer les paramètres</button></div>
     </div>
-    <section class="card pay-summary">
-      <div class="card-h"><h2>${icon('scale')}Simulateur de salaire</h2></div>
-      <div class="card-b stack">
-        <div class="seg" role="group" aria-label="Rang">${join([['mineure', 'Mineure'], ['majeure', 'Majeure'], ['legendaire', 'Légendaire']], ([k, l]) => html`<button type="button" class="${k === 'majeure' ? 'on' : ''}" data-act="sim-tier" data-t="${k}">${l}</button>`)}</div>
-        <div class="form-row">
-          <div class="field"><label for="sim-m">Durée (min)</label><input class="input num" id="sim-m" type="number" min="0" step="5" value="90" data-input="sim" data-sim="minutes"></div>
-          <div class="field"><label for="sim-r">Avis</label><select class="select" id="sim-r" data-change="sim" data-sim="rating">${join([1, 2, 3, 4, 5], (i) => html`<option value="${i}"${attr(i === 4, 'selected')}>${i}/5 · ${RATE_WORDS[i]}</option>`)}</select></div>
+    <div class="stack-lg pay-summary">
+      <section class="card">
+        <div class="card-h"><h2>${icon('scale')}Simulateur de salaire</h2></div>
+        <div class="card-b stack">
+          <div class="seg" role="group" aria-label="Rang">${join([['mineure', 'Mineure'], ['majeure', 'Majeure'], ['legendaire', 'Légendaire']], ([k, l]) => html`<button type="button" class="${k === 'majeure' ? 'on' : ''}" data-act="sim-tier" data-t="${k}">${l}</button>`)}</div>
+          <div class="form-row">
+            <div class="field"><label for="sim-v">Valeur du butin</label><div class="input-group"><input class="input num" id="sim-v" type="number" min="0" step="50" value="3000" data-input="sim" data-sim="loot"><span class="addon">${currency()}</span></div></div>
+            <div class="field"><label for="sim-n">Participants présents</label><input class="input num" id="sim-n" type="number" min="1" max="60" step="1" value="5" data-input="sim" data-sim="count"></div>
+          </div>
+          <div class="field"><label for="sim-r">Avis de ce participant</label><select class="select" id="sim-r" data-change="sim" data-sim="rating">${join([1, 2, 3, 4, 5], (i) => html`<option value="${i}"${attr(i === 4, 'selected')}>${i}/5 · ${RATE_WORDS[i]}</option>`)}</select></div>
+          <label class="check"><input type="checkbox" data-change="sim" data-sim="leader"><span>C'est le chef de l'expédition</span></label>
+          <div class="sim" data-sim-out></div>
+          <p class="xsmall faint">Les autres participants sont comptés à 3 sur 5, et l'un d'eux mène l'expédition si ce n'est pas celui-ci.</p>
         </div>
-        <label class="check"><input type="checkbox" data-change="sim" data-sim="chest" checked><span>Coffre ouvert</span></label>
-        <label class="check"><input type="checkbox" data-change="sim" data-sim="leader"><span>Chef de l'expédition</span></label>
-        <div class="sim" data-sim-out></div>
-      </div>
-    </section>
+      </section>
+      ${payStatsCard(d.pay_stats)}
+    </div>
   </form>`;
 }
 
 function simulate(root, tier) {
   const form = root.querySelector('form[data-form="settings"]');
+  if (!form) return;
   const val = (k) => Number(form.querySelector(`[name="${k}"]`).value) || 0;
   const s = {};
-  ['pay_mineure', 'pay_majeure', 'pay_legendaire', 'pay_per_hour', 'rate_1', 'rate_2', 'rate_3', 'rate_4', 'rate_5', 'chest_bonus_pct', 'leader_bonus_pct'].forEach((k) => { s[k] = val(k); });
+  ['share_mineure', 'share_majeure', 'share_legendaire', 'rate_1', 'rate_2', 'rate_3', 'rate_4', 'rate_5', 'leader_bonus_pct'].forEach((k) => { s[k] = val(k); });
   const g = (k) => root.querySelector(`[data-sim="${k}"]`);
-  const minutes = Number(g('minutes').value) || 0;
+  const loot = Math.max(0, Number(g('loot').value) || 0);
+  const count = Math.min(60, Math.max(1, Math.round(Number(g('count').value) || 1)));
   const rating = Number(g('rating').value) || 3;
-  const chest = g('chest').checked;
   const leader = g('leader').checked;
-  const base = tier === 'majeure' ? s.pay_majeure : tier === 'legendaire' ? s.pay_legendaire : s.pay_mineure;
-  const hourly = Math.round((s.pay_per_hour * minutes) / 60);
-  const total = payFor(s, { tier, minutes, chest, leader, absent: false, rating });
+  const pct = Math.min(100, sharePct(s, tier));
+  const pool = Math.round((loot * pct) / 100);
+  const lead = 1 + s.leader_bonus_pct / 100;
+  const mineW = rateFor(s, rating) * (leader ? lead : 1);
+  const plain = rateFor(s, 3);
+  // Les autres : tous à 3 sur 5, dont un chef d'expédition si ce participant ne l'est pas
+  const others = count - 1;
+  const othersW = others <= 0 ? 0 : leader ? others * plain : plain * lead + (others - 1) * plain;
+  const total = mineW + othersW;
+  const mine = total > 0 ? Math.round((pool * mineW) / total) : 0;
+  const one = total > 0 ? Math.round((pool * plain) / total) : 0;
+  const tierLabel = tier === 'legendaire' ? 'Légendaire' : tier === 'majeure' ? 'Majeure' : 'Mineure';
   root.querySelector('[data-sim-out]').innerHTML = String(html`
-    <div class="line"><span>Base ${tier === 'legendaire' ? 'Légendaire' : tier === 'majeure' ? 'Majeure' : 'Mineure'}</span><b>${money(base)}</b></div>
-    ${s.pay_per_hour ? html`<div class="line"><span>Durée (${fmtDuration(minutes)})</span><b>+ ${money(hourly)}</b></div>` : ''}
-    <div class="line"><span>Avis ${rating}/5</span><b>× ${num(s[`rate_${rating}`])} %</b></div>
-    ${chest ? html`<div class="line"><span>Coffre ouvert</span><b>+ ${num(s.chest_bonus_pct)} %</b></div>` : ''}
-    ${leader ? html`<div class="line"><span>Chef d'expédition</span><b>+ ${num(s.leader_bonus_pct)} %</b></div>` : ''}
-    <div class="line total"><span>Salaire</span><b>${money(total)}</b></div>`);
+    <div class="line"><span>Valeur du butin</span><b>${money(loot)}</b></div>
+    <div class="line"><span>Part des participants (${tierLabel}, ${num(pct)} %)</span><b>${money(pool)}</b></div>
+    <div class="line"><span>Reste à la section</span><b>${money(loot - pool)}</b></div>
+    <div class="line"><span>Avis ${rating}/5${leader ? ", chef d'expédition" : ''}</span><b>poids ${num(Math.round(mineW * 100))} %</b></div>
+    <div class="line total"><span>Son salaire</span><b>${money(mine)}</b></div>
+    ${others > 0 ? html`<div class="line"><span>Un participant à 3/5</span><b>${money(one)}</b></div>` : ''}`);
+}
+
+// Bilan des 30 derniers jours : ce que vaut le butin des expéditions clôturées et ce qui revient aux participants
+function payStatsCard(p) {
+  if (!p) return '';
+  const loot = Number(p.loot) || 0;
+  const wages = Number(p.wages) || 0;
+  const pct = loot > 0 ? Math.round((wages / loot) * 100) : 0;
+  return html`<section class="card">
+    <div class="card-h"><h2>${icon('chart')}Les 30 derniers jours</h2></div>
+    <div class="card-b">
+      ${Number(p.expeditions) ? html`<dl class="kv">
+        <dt>Expéditions clôturées</dt><dd>${num(p.expeditions)}</dd>
+        <dt>Valeur de leur butin</dt><dd>${money(loot)}</dd>
+        <dt>Salaires des participants</dt><dd>${money(wages)} <span class="faint">(${num(pct)} %)</span></dd>
+        <dt>Reste à la section</dt><dd>${money(loot - wages)}</dd>
+        <dt>Ventes encaissées</dt><dd>${money(p.sales)}</dd>
+        <dt>Versé à l'économie</dt><dd>${money(p.economy)}</dd>
+      </dl>
+      <p class="xsmall faint mt">Avec les réglages enregistrés. Les salaires déjà payés comptent pour leur montant réel.</p>`
+    : html`<p class="small muted">Aucune expédition clôturée ces 30 derniers jours.</p>`}
+    </div>
+  </section>`;
 }
 
 // ───────────────────────── Journal ─────────────────────────
@@ -1008,14 +1038,17 @@ export async function render(ctx) {
     'form:settings': async (f, v) => {
       const btn = f.querySelector('[type=submit]');
       await busy(btn, async () => {
-        const keys = ['pay_mineure', 'pay_majeure', 'pay_legendaire', 'pay_per_hour', 'rate_1', 'rate_2', 'rate_3', 'rate_4', 'rate_5',
-          'chest_bonus_pct', 'leader_bonus_pct', 'treasury_reserve', 'stock_alert'];
+        const keys = ['share_mineure', 'share_majeure', 'share_legendaire', 'rate_1', 'rate_2', 'rate_3', 'rate_4', 'rate_5',
+          'leader_bonus_pct', 'treasury_reserve', 'stock_alert'];
         const p = { section_name: v.section_name, currency: v.currency, timezone: v.timezone, daily_tier: v.daily_tier, planning_open: !!v.planning_open };
         for (const k of keys) {
           if (v[k] == null || Number.isNaN(v[k]) || v[k] < 0) throw new Error('Les montants et pourcentages doivent être des nombres positifs.');
           p[k] = Math.round(v[k]);
         }
         if (!p.section_name || !p.currency) throw new Error('Le nom de la section et la monnaie sont obligatoires.');
+        if (['share_mineure', 'share_majeure', 'share_legendaire'].some((k) => p[k] > 100)) {
+          throw new Error('La part du butin reversée aux participants va de 0 à 100 %.');
+        }
         await rpc('save_settings', { p });
         Object.assign(state.settings, p);
         await refreshMe();

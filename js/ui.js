@@ -228,9 +228,9 @@ async function loadLocations() {
 function expeditionForm(e, locations) {
   const s = state.settings || {};
   const tiers = [
-    ['mineure', 'Mineure', `Base ${money(s.pay_mineure)} / pers.`],
-    ['majeure', 'Majeure', `Base ${money(s.pay_majeure)} / pers.`],
-    ['legendaire', 'Légendaire', `Base ${money(s.pay_legendaire)} / pers.`],
+    ['mineure', 'Mineure', s.share_mineure != null ? `${s.share_mineure} % du butin aux participants` : ''],
+    ['majeure', 'Majeure', s.share_majeure != null ? `${s.share_majeure} % du butin aux participants` : ''],
+    ['legendaire', 'Légendaire', s.share_legendaire != null ? `${s.share_legendaire} % du butin aux participants` : ''],
   ];
   const tier = (e && e.tier) || 'mineure';
   const knownLoc = e && e.location_id;
@@ -247,7 +247,7 @@ function expeditionForm(e, locations) {
           <label class="choice"><input type="radio" name="tier" value="${v}"${attr(v === tier, 'checked')}>
             <span>${tierBadge(v)}</span><span class="c-sub">${sub}</span></label>`)}
         </div>
-        <span class="hint">Le rang fixe la base du salaire de chaque participant.</span>
+        <span class="hint">Le rang fixe la part du butin qui revient aux participants. Le reste va à la section.</span>
       </div>
       <div class="form-row">
         <div class="field">

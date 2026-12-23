@@ -2124,3 +2124,23 @@ thead .pg-total { font-size: 11px; letter-spacing: .08em; text-transform: upperc
   .rel-grid { grid-template-columns: 1fr; }
   .copy-line { flex-direction: column; }
 }
+
+/* ───────────── Demandes (branches, grades, inscriptions des chefs) ───────────── */
+.req { display: grid; gap: 12px; padding: 14px 16px; border-radius: 14px; border: 1px solid var(--line-2); background: var(--raised); min-width: 0; }
+.req-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px 14px; }
+.req-head .grow { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; line-height: 1.45; }
+.req-head .grow a { color: inherit; }
+.req .comment, .req-line .comment { margin: 0; font-size: 13.5px; color: var(--ink-2); font-style: italic; overflow-wrap: anywhere; }
+.req-list > li { align-items: flex-start; }
+.req-line .grow { line-height: 1.45; overflow-wrap: anywhere; }
+.req-line .comment { margin-top: 6px; }
+.req-ic { width: 32px; height: 32px; flex: none; display: grid; place-items: center; border-radius: 10px; background: var(--sunken); border: 1px solid var(--line); color: var(--gold); }
+.req-ic .ico { width: 16px; height: 16px; }
+.req-side { display: grid; justify-items: end; gap: 6px; flex: none; }
+.req-mine-now { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px; margin: -6px 0 18px; }
+.req-mine-now .rm-item { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
+.choice.off { opacity: .5; cursor: not-allowed; }
+@media (max-width: 560px) {
+  .req { padding: 12px; }
+  .req-head .tag-list, .req-head .wish-tags { width: 100%; justify-content: flex-start; }
+}

@@ -70,7 +70,7 @@ export async function renderAuth(container, { onLoggedIn }) {
   </form>`;
 
   const signupForm = () => html`<form class="form" data-form="signup" novalidate>
-    <div><h2>Rejoindre la section</h2><p class="sub">Ton inscription sera validée par la Gérance, qui t'attribuera ta branche.</p></div>
+    <div><h2>Rejoindre la section</h2><p class="sub">Ton inscription sera validée par le chef d'une branche que tu choisis, ou par la Gérance.</p></div>
     <div class="form-error" role="alert"></div>
     <div class="form-row">
       <div class="field"><label for="s-user">Identifiant</label>
@@ -92,7 +92,7 @@ export async function renderAuth(container, { onLoggedIn }) {
         <i class="gem" style="--c:${safeColor(b.color)}"></i>
         <span class="c-title">${b.name}</span><span class="c-sub">${b.tagline || ''}</span>
         <span class="c-check">${icon('check')}</span></label>`)}</div>
-      <span class="hint" id="s-wish-hint">Coche une ou plusieurs branches. La Gérance choisit ensuite celle où tu entres.</span>
+      <span class="hint" id="s-wish-hint">Coche une ou plusieurs branches. Le premier chef qui t'accueille te fait entrer dans sa branche, les autres pourront t'ajouter ensuite.</span>
     </div>
     <button class="btn btn-gold btn-lg btn-block" type="submit" data-submit>${icon('user-plus')}M'inscrire</button>
   </form>`;

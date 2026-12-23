@@ -46,14 +46,24 @@ Si le projet a quand même été mis en pause, il se relance depuis le tableau d
 
 ### Rôles
 
-- Gérance : voit tout, valide les inscriptions, règle les paramètres, valide la paie.
-- Chef de branche : gère la page et les expéditions de sa branche principale.
+- Gérance : voit tout, valide les inscriptions, les changements de grade et la paie, règle les paramètres.
+- Chef de branche : gère la page et les expéditions de sa branche principale, accueille les inscriptions et décide des demandes qui concernent sa branche.
 - Membre : s'inscrit aux expéditions, consulte son casier et la page de ses branches.
 - Intendance : un droit que la Gérance donne à qui elle veut (Gérance → Rôles, colonne Intendance). La personne gère l'entrepôt, les ventes, les prix et les demandes. La Gérance l'a toujours.
 
 Un membre peut être dans plusieurs branches. Il a une branche principale, celle qu'il dirige s'il est chef, et d'autres branches en plus (« Aussi dans »). Chaque branche lui ouvre sa page et ses expéditions réservées. Avec Arcanes ou Exploration, il complète l'Atlas ; avec Rayonnement, il publie des annonces pour toute la section et tient le carnet des relations.
 
 L'onglet Gérance → Rôles montre qui est à la Gérance et qui est dans chaque branche, chefs compris. On y change la branche principale, les autres branches ou le rôle de chacun, on peut ajouter un grade, puis on enregistre tout d'un coup. La fiche d'un membre (Gérance → Membres → Modifier) permet les mêmes changements. Le site garde toujours au moins une personne à la Gérance.
+
+### Demandes
+
+La page Demandes (menu principal) sert à trois choses :
+
+- Changer de branche : un membre demande à passer dans une autre branche principale (en gardant l'ancienne ou non), à rejoindre une branche en plus ou à en quitter une. Le chef de la branche visée accepte ou refuse, et la Gérance peut décider de toutes les demandes. S'il n'y a pas de chef, la Gérance reçoit la demande. Quand un chef demande à changer de branche principale, seule la Gérance décide, et il redevient simple membre si elle accepte.
+- Changer de grade : un membre demande un grade pour lui, ou son chef de branche le propose pour lui. Seule la Gérance valide les changements de grade. Elle peut aussi changer un grade directement dans Gérance → Rôles.
+- Valider les inscriptions : un chef voit les inscriptions des personnes qui ont coché sa branche. Il les accueille dans sa branche comme membres, sans grade ; les autres branches cochées deviennent des demandes pour leurs chefs. S'il refuse, l'inscription reste en attente pour les autres branches cochées, ou passe en refusée s'il n'en reste aucune. La Gérance garde son onglet Gérance → Inscriptions, où elle choisit aussi le rôle et le grade.
+
+Chaque décision envoie une notification à la personne concernée, avec la raison d'un refus si elle est donnée. La pastille du menu Demandes compte ce qui attend la décision de chacun.
 
 Une page de branche n'est ouverte qu'aux membres de la branche et à la Gérance. Cette règle est appliquée par la base elle-même (Row Level Security), pas seulement par l'affichage.
 
@@ -126,17 +136,19 @@ Chacun ajoute dans son propre casier, et la Gérance dans celui de n'importe qui
 
 ### Salaires
 
-Pour chaque participation :
+Les salaires suivent ce que les expéditions rapportent. À la clôture d'une expédition, une part de la valeur de son butin revient aux participants, et le reste revient à la section :
 
-    salaire = (base du palier + tarif horaire × heures) × note × bonus coffre × bonus chef
+    part à partager = valeur du butin (aux prix de l'entrepôt) × part du rang
+    salaire d'un participant = part à partager × son poids ÷ total des poids
 
 Valeurs de départ, toutes modifiables dans Gérance → Paramètres :
 
-- base : Mineure 200, Majeure 500, Légendaire 1 000 Ryō ;
-- tarif horaire : 0 (la durée ne compte pas tant qu'il reste à 0) ;
-- note : 25 % pour 1 étoile, 60 % pour 2, 100 % pour 3 (ou sans note), 125 % pour 4, 150 % pour 5 ;
-- coffre ouvert : +25 %, chef d'expédition : +20 % ;
+- part du rang : Mineure 40 %, Majeure 50 %, Légendaire 60 % ;
+- poids selon l'avis du chef d'expédition : 25 % pour 1 étoile, 60 % pour 2, 100 % pour 3 (ou sans avis), 125 % pour 4, 150 % pour 5 ;
+- chef d'expédition : + 20 % de poids ;
 - participant marqué absent : 0.
+
+Les ressources qui ne se revendent pas (le Sac de voleur par exemple) ne comptent pas, et une expédition sans butin ne verse rien. La somme des salaires d'une expédition est exactement la part à partager : la section garde toujours le reste. Le simulateur des paramètres montre le salaire d'un participant pour un butin donné, et la carte « Les 30 derniers jours » compare le butin des expéditions clôturées, les salaires et les ventes.
 
 Dans Gérance → Paie, le site propose le montant de chaque membre (on peut le corriger) et la Gérance valide. Les salaires sortent de la trésorerie, les fiches de paie arrivent dans les casiers, et le surplus au-delà de la réserve part à l'économie si la case est cochée.
 
